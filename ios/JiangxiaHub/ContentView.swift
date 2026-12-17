@@ -39,7 +39,25 @@ struct ContentView: View {
             }
             .accentColor(palette.accent)
 
-            if let toast = router.toast {
+            if let undo = router.undo {
+                HStack(spacing: 12) {
+                    Text(undo.message)
+                        .font(.system(size: 13))
+                        .foregroundColor(.white)
+                    Button("撤销") {
+                        undo.action()
+                        router.dismissUndo()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.yellow)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.black.opacity(0.82))
+                .cornerRadius(12)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 90)
+            } else if let toast = router.toast {
                 ToastOverlay(text: toast)
                     .transition(.opacity)
             }

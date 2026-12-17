@@ -60,10 +60,13 @@ fun reschedule(c:Context){
     val exact=p.strong&&Build.VERSION.SDK_INT>=31&&am.canScheduleExactAlarms()
     try { if(exact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) } catch(_:SecurityException) { am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) }
  }
-   // 晚间汇总：开启「课程提醒」后，每天 21:00 提示明天有几门课、第一节是什么课（与 iOS 端一致）
-   if(p.enabled){
+   // 晚间汇总：开启「课程提醒」且打开「前晚汇总」后，按设置的时间提示明天有几门课、第一节是什么课（与 iOS 端一致）
+   if(p.enabled&&p.summary){
     val tomorrow=d.plusDays(1)
-    val z=d.atTime(21,0).atZone(ZoneId.systemDefault())
+    val parts=p.summaryTime.split(":")
+    val sh=parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0,23)?:21
+    val sm=parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0,59)?:0
+    val z=d.atTime(sh,sm).atZone(ZoneId.systemDefault())
     if(!z.isBefore(now.plusSeconds(5))){
      val nextTerm=p.terms.firstOrNull{ val s=runCatching{LocalDate.parse(it.start)}.getOrDefault(today); !tomorrow.isBefore(s)&&tomorrow.isBefore(s.plusWeeks(it.count.toLong())) }
      val nextList=nextTerm?.on(tomorrow).orEmpty()

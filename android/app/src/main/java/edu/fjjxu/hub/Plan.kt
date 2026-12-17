@@ -43,7 +43,7 @@ fun stableColor(name:String):Int=((name.hashCode() and Int.MAX_VALUE)%11)
         }.sortedWith(compareBy<Pair<Lesson,Boolean>>{!it.second}.thenBy{it.first.first})
     }
 }
-@Serializable data class Plan(val terms:List<Term> = listOf(Term()),val activeTerm:String="",val enabled:Boolean=true,val strong:Boolean=false,val start:Boolean=false,val end:Boolean=false,val minutes:Int=10,val sound:Int=0,val weekend:Boolean=true,val theme:Int=0,val full:Boolean=false,val showOtherWeeks:Boolean=false,val commonServices:List<String> = listOf("趣智校园","快递取件","乐校通"),val homeGuides:List<String> = listOf("map_1")) {
+@Serializable data class Plan(val terms:List<Term> = listOf(Term()),val activeTerm:String="",val enabled:Boolean=true,val strong:Boolean=false,val start:Boolean=false,val end:Boolean=false,val minutes:Int=10,val sound:Int=0,val weekend:Boolean=true,val theme:Int=0,val full:Boolean=false,val showOtherWeeks:Boolean=false,val commonServices:List<String> = listOf("趣智校园","快递取件","乐校通"),val homeGuides:List<String> = listOf("map_1"),val summary:Boolean = true,val summaryTime:String = "21:00") {
     fun currentTerm(today:LocalDate=LocalDate.now()):Term = terms.firstOrNull { it.title==activeTerm } ?: terms.firstOrNull { val start=it.firstMonday(); val end=start.plusWeeks(it.count.toLong()); !today.isBefore(start)&&today.isBefore(end) } ?: terms.first()
     fun on(d:LocalDate)=currentTerm(d).on(d)
 }

@@ -45,19 +45,20 @@ jobs:
             -archivePath build/JiangxiaHub.xcarchive -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tail -40
 
-      - name: Package unsigned ipa
+      - name: Package ipa
         run: |
           cd ios
+          VER=$(grep -o 'MARKETING_VERSION: "[^"]*"' project.yml | head -1 | sed 's/.*"\(.*\)"/\1/')
           APP=build/JiangxiaHub.xcarchive/Products/Applications/JiangxiaHub.app
           ls -la "$APP" | head -20
           rm -rf build/Payload && mkdir -p build/Payload && cp -R "$APP" build/Payload/
           cd build
-          zip -qry ../JiangxiaHub-unsigned.ipa Payload
+          zip -qry "../JiangxiaHub-${VER}.ipa" Payload
           cd ..
-          unzip -l JiangxiaHub-unsigned.ipa | head -20
+          unzip -l "JiangxiaHub-${VER}.ipa" | head -20
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipa
-          path: ios/JiangxiaHub-unsigned.ipa
+          name: ios-ipa
+          path: ios/JiangxiaHub-*.ipa
           retention-days: 14

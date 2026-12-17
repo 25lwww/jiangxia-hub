@@ -307,7 +307,7 @@ struct ScheduleView: View {
         .opacity(inWeek ? 1 : 0.65)
         .contentShape(Rectangle())
         .onTapGesture {
-            if overlap { overlapBlock = block } else { previewLesson = lesson }
+            if overlap { overlapBlock = block } else { editorIsNew = false; editorLesson = lesson }
         }
         .onLongPressGesture {
             if overlap { overlapBlock = block } else { skipLesson(lesson) }
@@ -358,7 +358,13 @@ struct ScheduleView: View {
                 p.terms[idx].lessons[lidx].skip.append(dayText)
             }
         }
-        router.showToast("已停课：\(lesson.name)")
+        router.showUndo("已停课：\(lesson.name)（\(dayText)）") {
+            store.update { p in
+                guard let idx = p.terms.firstIndex(where: { $0.title == termTitle }) else { return }
+                guard let lidx = p.terms[idx].lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
+                p.terms[idx].lessons[lidx].skip.removeAll { $0 == dayText }
+            }
+        }
     }
 }
 

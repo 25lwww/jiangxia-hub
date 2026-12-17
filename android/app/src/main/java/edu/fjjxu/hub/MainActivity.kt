@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -70,6 +71,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 
@@ -99,6 +101,8 @@ class MainActivity:ComponentActivity(){
 
 @Composable private fun HubApp(activity:Activity){
  var plan by remember { mutableStateOf(displayPlan(activity)) }
+ val snackbarHostState=remember{SnackbarHostState()}
+ val uiScope=rememberCoroutineScope()
  val lifecycleOwner=LocalLifecycleOwner.current
  DisposableEffect(lifecycleOwner){
   val observer=LifecycleEventObserver{_,event->
@@ -185,7 +189,7 @@ class MainActivity:ComponentActivity(){
   if(exitArmed){delay(2000);exitArmed=false}
  }
  MaterialTheme(colorScheme=scheme){
-  Scaffold(containerColor=bg,bottomBar={
+  Scaffold(containerColor=bg,snackbarHost={SnackbarHost(snackbarHostState)},bottomBar={
    NavigationBar(
     modifier=Modifier.fillMaxWidth(),
     containerColor=surface,tonalElevation=0.dp,
@@ -206,8 +210,16 @@ class MainActivity:ComponentActivity(){
        onEdit={l->editor=l;showEditor=true},
        onSkip={l->
         val t=plan.currentTerm(date)
-        val terms=plan.terms.map{x->if(x.title==t.title)x.copy(lessons=x.lessons.map{if(it.id==l.id)it.copy(skip=it.skip+date.toString())else it})else x}
-        update(plan.copy(terms=terms))
+        val day=date.toString()
+        fun setSkip(on:Boolean){
+         val terms=plan.terms.map{x->if(x.title==t.title)x.copy(lessons=x.lessons.map{if(it.id==l.id)it.copy(skip=if(on)it.skip+day else it.skip-day)else it})else x}
+         update(plan.copy(terms=terms))
+        }
+        setSkip(true)
+        uiScope.launch{
+         val res=snackbarHostState.showSnackbar("已停课：${l.name}（$day）","撤销",duration=SnackbarDuration.Long)
+         if(res==SnackbarResult.ActionPerformed)setSkip(false)
+        }
        }
      )
     "首页"->HomePage(plan,date,fg,secondary,surface,padding,announcement=announcement,quote=quote,onAnnouncement={LifeLinks.openQqChannel(activity)?.let{Toast.makeText(activity,it,Toast.LENGTH_SHORT).show()}},onOpen={name->openShortcut(name)},onPickDate={date=it},onManage={editShortcuts=true},onManageGuides={guidePicker=true})
@@ -487,11 +499,19 @@ class MainActivity:ComponentActivity(){
 @Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(WeiyanUpdate)->Unit){
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("我的",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
-  Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("账号与课表",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("学期管理与教务登录入口",fontSize=12.sp,color=secondary)}}
+  Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简，便利省心",fontSize=12.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it))}
     SettingSwitch("强提醒（精确闹钟）",plan.strong,fg){enabled->update(plan.copy(strong=enabled));if(enabled&&Build.VERSION.SDK_INT>=31){val am=activity.getSystemService(AlarmManager::class.java);if(!am.canScheduleExactAlarms())activity.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${activity.packageName}")))}}
    SettingSwitch("上课提醒",plan.start,fg){update(plan.copy(start=it))};SettingSwitch("下课提醒",plan.end,fg){update(plan.copy(end=it))}
+   SettingSwitch("前晚汇总",plan.summary,fg){update(plan.copy(summary=it))}
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Text("汇总时间",Modifier.weight(1f),fontSize=13.sp,color=fg)
+    val hp=plan.summaryTime.split(":");val hh=hp.getOrNull(0)?.toIntOrNull()?:21;val mm=hp.getOrNull(1)?.toIntOrNull()?:0
+    TextButton(onClick={
+     android.app.TimePickerDialog(activity,{_,h,m->update(plan.copy(summaryTime=String.format(Locale.CHINA,"%02d:%02d",h,m)))},hh,mm,true).show()
+    },enabled=plan.enabled&&plan.summary){Text(plan.summaryTime,fontSize=13.sp)}
+   }
     Row(verticalAlignment=Alignment.CenterVertically){Text("提前",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf(5,10,15,30).forEach{FilterChip(plan.minutes==it,{update(plan.copy(minutes=it))},label={Text("${it}分",maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
     Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("响铃","振动","静音").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i))},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
   }}

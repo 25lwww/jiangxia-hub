@@ -42,6 +42,23 @@ final class HubRouter: ObservableObject {
     @Published var tab: Int = 0
     @Published var sheet: HubSheet?
     @Published var toast: String?
+    @Published var undo: UndoToast?
+
+    private var undoWork: DispatchWorkItem?
+
+    /// 带「撤销」按钮的提示，5 秒后自动消失（课表长按停课用）
+    func showUndo(_ message: String, action: @escaping () -> Void) {
+        undoWork?.cancel()
+        undo = UndoToast(message: message, action: action)
+        let w = DispatchWorkItem { [weak self] in self?.undo = nil }
+        undoWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+    }
+
+    func dismissUndo() {
+        undoWork?.cancel()
+        undo = nil
+    }
 
     private var dismissWork: DispatchWorkItem?
 
@@ -116,4 +133,10 @@ struct ToastOverlay: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 90)
     }
+}
+
+struct UndoToast: Identifiable {
+    let id = UUID()
+    let message: String
+    let action: () -> Void
 }

@@ -411,7 +411,7 @@ private let backupParts: [(String, String, String)] = [
 
 private let backupSettingKeys = [
     "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
-    "full", "showOtherWeeks", "commonServices", "homeGuides"
+    "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 ]
 
 private func partsSummary(_ parts: Set<String>) -> String {

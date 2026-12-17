@@ -39,7 +39,7 @@ private val BACKUP_PARTS = listOf(
 
 private val SETTING_KEYS = listOf(
     "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
-    "full", "showOtherWeeks", "commonServices", "homeGuides"
+    "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 )
 
 private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
