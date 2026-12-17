@@ -339,7 +339,7 @@ struct Plan: Codable, Equatable {
         if let t = terms.first(where: {
             let s = $0.firstMonday
             let e = HubDate.add(s, days: $0.count * 7)
-            return !today.isBefore(s) && today.isBefore(e)
+            return today >= s && today < e
         }) { return t }
         return terms.first ?? Term()
     }

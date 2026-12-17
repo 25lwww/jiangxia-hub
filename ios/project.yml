@@ -55,6 +55,9 @@ targets:
       - path: JiangxiaHubTests
     dependencies:
       - target: JiangxiaHub
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   JiangxiaHub:
     build:

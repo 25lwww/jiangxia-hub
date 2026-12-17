@@ -26,7 +26,7 @@ enum ReminderPlanner {
             let term = plan.terms.first { t in
                 let s = t.firstMonday
                 let e = HubDate.add(s, days: t.count * 7)
-                return !d.isBefore(s) && d.isBefore(e)
+                return d >= s && d < e
             }
             if let term = term {
                 for l in term.on(d) {
