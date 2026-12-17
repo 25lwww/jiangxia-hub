@@ -30,6 +30,7 @@ jobs:
 
       - name: Unit tests (simulator)
         run: |
+          set -o pipefail
           cd ios
           xcodebuild test -project JiangxiaHub.xcodeproj -scheme JiangxiaHub \
             -destination 'platform=iOS Simulator,name=iPhone 16' \
@@ -37,6 +38,7 @@ jobs:
 
       - name: Archive (unsigned)
         run: |
+          set -o pipefail
           cd ios
           xcodebuild archive -project JiangxiaHub.xcodeproj -scheme JiangxiaHub \
             -configuration Release -destination 'generic/platform=iOS' \

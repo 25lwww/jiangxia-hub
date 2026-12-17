@@ -51,9 +51,9 @@ final class ScheduleTests: XCTestCase {
     }
 
     func testOnAndOnWithStatus() {
-        let a = Lesson(name: "A", first: 3, last: 4, day: 1, weeks: "1-21")
-        let b = Lesson(name: "B", first: 1, last: 2, day: 1, weeks: "1-15")
-        let c = Lesson(name: "C", first: 2, last: 3, day: 1, weeks: "1-5")
+        let a = Lesson(name: "A", weeks: "1-21", first: 3, last: 4, day: 1)
+        let b = Lesson(name: "B", weeks: "1-15", first: 1, last: 2, day: 1)
+        let c = Lesson(name: "C", weeks: "1-5", first: 2, last: 3, day: 1)
         let term = Term(title: "测试", start: "2026-02-23", count: 25, lessons: [a, b, c])
         let d = day("2026-02-23")
         let on = term.on(d)
