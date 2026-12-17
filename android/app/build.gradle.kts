@@ -16,8 +16,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.2.8"
+        versionCode = 31
+        versionName = "0.3.0"
         buildConfigField("String","WEIYAN_BASE_URL","\"${wyProp("weiyan.baseUrl")}\"")
         buildConfigField("String","WEIYAN_APITOKEN","\"${wyProp("weiyan.apitoken")}\"")
         buildConfigField("String","WEIYAN_APPKEY","\"${wyProp("weiyan.appkey")}\"")
