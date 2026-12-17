@@ -54,6 +54,7 @@ struct MeView: View {
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @State private var pendingCount = 0
     @State private var coverage: Date?
+    @State private var showSponsor = false
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -61,11 +62,17 @@ struct MeView: View {
         let term = plan.currentTerm()
         ScrollView {
             VStack(alignment: .leading, spacing: 13) {
-                // 账号与课表
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("课表概况").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
-                    Text("\(term.title) · \(term.count) 周").font(.system(size: 13)).foregroundColor(palette.secondary)
-                    Text("化繁为简，便利省心").font(.system(size: 12)).foregroundColor(palette.secondary)
+                // 课表概况
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("课表概况").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
+                        Text("\(term.title) · \(term.count) 周").font(.system(size: 13)).foregroundColor(palette.secondary)
+                        Text("化繁为简，便利省心").font(.system(size: 12)).foregroundColor(palette.secondary)
+                    }
+                    Spacer()
+                    Button("赞助") { showSponsor = true }
+                        .font(.system(size: 13))
+                        .foregroundColor(palette.accent)
                 }
                 .padding(15)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,6 +198,9 @@ struct MeView: View {
         .onAppear {
             refreshReminderStatus()
             ReminderCenter.shared.authorizationStatus { authStatus = $0 }
+        }
+        .sheet(isPresented: $showSponsor) {
+            SponsorView().environmentObject(store)
         }
         .alert(item: $pendingDelete) { t in
             Alert(title: Text("删除学期"),
