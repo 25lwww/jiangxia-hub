@@ -14,7 +14,7 @@ final class ScheduleTests: XCTestCase {
         let monday = day("2026-02-23")
         XCTAssertEqual(HubDate.weekday(monday), 1)
         XCTAssertEqual(HubDate.weekday(day("2026-03-01")), 7)
-        XCTAssertEqual(HubDate.string(HubDate.monday(day("2026-03-04"))), "2026-02-23")
+        XCTAssertEqual(HubDate.string(HubDate.monday(day("2026-03-04"))), "2026-03-02")
 
         let term = Term(title: "测试", start: "2026-02-23", count: 25, lessons: [])
         XCTAssertEqual(term.week(monday), 1)
@@ -145,13 +145,13 @@ final class ScheduleTests: XCTestCase {
         p.summaryTime = "21:00"
         let now = day("2026-02-23").addingTimeInterval(20 * 3600)
         let items = ReminderPlanner.build(plan: p, now: now)
-        XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].title, "明天有 1 门课")
+        // 窗口内每周二都有课，所以会排多个前晚汇总；第一条必须是今晚 21:00
+        XCTAssertGreaterThanOrEqual(items.count, 1)
+        XCTAssertTrue(items.allSatisfy { $0.title == "明天有 1 门课" })
         XCTAssertEqual(items[0].body, "08:20 高数 · 12#319")
-        // 9 点整（短信时间）：周一 21:00 提醒周二
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        XCTAssertEqual(f.string(from: items[0].fire), "21:00")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        XCTAssertEqual(f.string(from: items[0].fire), "2026-02-23 21:00")
     }
 }
