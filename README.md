@@ -20,7 +20,7 @@
 
 - 课表数据、设置、备份全部保存在本机，不上传服务器；
 - 教务登录通过内置 WebView 直连学校统一身份认证，账密仅保存在本机 Keychain/Keystore；
-- 公告使用微验接口（仅 Android），更新检查走 GitHub Releases；
+- 更新检查走 GitHub Releases；
 - 应用永久开源免费（Apache-2.0）。
 
 ## 核心功能
