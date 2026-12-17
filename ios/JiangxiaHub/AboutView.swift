@@ -10,6 +10,9 @@ enum AppMeta {
 struct AboutView: View {
     @EnvironmentObject var store: PlanStore
     @Environment(\.colorScheme) private var scheme
+    @State private var prompt: GitHubUpdatePrompt?
+    @State private var updateMessage = ""
+    @State private var checking = false
 
     private let credits: [(String, String)] = [
         ("CampusHub-User", "https://github.com/qianyumeng0228/CampusHub-User"),
@@ -19,6 +22,23 @@ struct AboutView: View {
         ("QuickJump", "https://github.com/chuhe0719/QuickJump"),
         ("LinYu", "https://github.com/yehu-imei/linyu")
     ]
+
+    private func checkUpdate() {
+        checking = true
+        updateMessage = ""
+        GitHubUpdate.fetch { info in
+            checking = false
+            guard let info = info else {
+                updateMessage = "无法连接 GitHub 检查更新，请检查网络"
+                return
+            }
+            if GitHubUpdate.isNewer(info.version, AppMeta.version) && (!info.ipaUrl.isEmpty || !info.pageUrl.isEmpty) {
+                prompt = GitHubUpdatePrompt(info: info)
+            } else {
+                updateMessage = "已是最新版本"
+            }
+        }
+    }
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -34,11 +54,21 @@ struct AboutView: View {
                     Text("版本 \(AppMeta.version)  ·  Apache-2.0")
                         .font(.system(size: 12))
                         .foregroundColor(palette.secondary)
-                    Button(action: { LifeLinks.openUri(AppMeta.repo) }) {
-                        Text("GitHub 仓库").font(.system(size: 13))
+                    HStack(spacing: 16) {
+                        Button(action: { checkUpdate() }) {
+                            Text(checking ? "检查中…" : "检查更新").font(.system(size: 13))
+                        }
+                        .foregroundColor(palette.accent)
+                        .disabled(checking)
+                        Button(action: { LifeLinks.openUri(AppMeta.repo) }) {
+                            Text("GitHub 仓库").font(.system(size: 13))
+                        }
+                        .foregroundColor(palette.accent)
                     }
-                    .foregroundColor(palette.accent)
                     .padding(.top, 4)
+                    if !updateMessage.isEmpty {
+                        Text(updateMessage).font(.system(size: 12)).foregroundColor(palette.secondary)
+                    }
                     ForEach(credits, id: \.0) { name, url in
                         Button(action: { LifeLinks.openUri(url) }) {
                             Text(name).font(.system(size: 12))
@@ -83,5 +113,14 @@ struct AboutView: View {
         .background(palette.bg.ignoresSafeArea())
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
+        .alert(item: $prompt) { item in
+            Alert(title: Text("发现新版本 \(item.info.version)"),
+                  message: Text(item.info.notes.isEmpty ? "建议更新到最新版本" : item.info.notes),
+                  primaryButton: .default(Text("前往下载")) {
+                      let url = item.info.ipaUrl.isEmpty ? item.info.pageUrl : item.info.ipaUrl
+                      if !url.isEmpty { LifeLinks.openUri(url) }
+                  },
+                  secondaryButton: .cancel(Text("稍后")))
+        }
     }
 }

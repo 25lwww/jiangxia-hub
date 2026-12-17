@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object AppMeta {
-    /** 发布 GitHub 仓库后填写这里即可启用“GitHub仓库”按钮。 */
-    const val GITHUB_REPO=""
+    /** 公开 GitHub 仓库地址：关于页链接与更新检查都指向这里。 */
+    const val GITHUB_REPO="https://github.com/25lwww/jiangxia-hub"
 }
 
 @Composable fun AboutSection(activity:Activity,fg:Color,secondary:Color,surface:Color,onUpdateFound:(WeiyanUpdate)->Unit){
@@ -42,11 +42,11 @@ object AppMeta {
                 Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     OutlinedButton(onClick={
                         scope.launch{
-                            val update=withContext(Dispatchers.IO){runCatching{WeiyanClient.fetchUpdate()}.getOrNull()}
-                            if(update!=null&&WeiyanClient.isNewer(update.version,BuildConfig.VERSION_NAME)){
-                                onUpdateFound(update)
+                            val release=withContext(Dispatchers.IO){runCatching{GitHubUpdate.fetch()}.getOrNull()}
+                            if(release!=null&&GitHubUpdate.isNewer(release.version,BuildConfig.VERSION_NAME)&&release.apkUrl.isNotBlank()){
+                                onUpdateFound(WeiyanUpdate(release.version,release.notes,release.apkUrl,false))
                             }else{
-                                Toast.makeText(activity,if(update==null)"暂未发现可用更新（网络或更新信息未配置）" else "已是最新版本",Toast.LENGTH_SHORT).show()
+                                Toast.makeText(activity,if(release==null)"无法连接 GitHub 检查更新，请检查网络" else "已是最新版本",Toast.LENGTH_SHORT).show()
                             }
                         }
                     }){Text("检查更新")}

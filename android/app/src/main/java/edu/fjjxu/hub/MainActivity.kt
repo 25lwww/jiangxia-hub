@@ -139,9 +139,12 @@ class MainActivity:ComponentActivity(){
  var updateInfo by remember { mutableStateOf<WeiyanUpdate?>(null) }
  LaunchedEffect(Unit){
   if(WeiyanClient.configured()){
-   val (ann,upd)=withContext(Dispatchers.IO){ runCatching{WeiyanClient.fetchAnnouncement()}.getOrNull() to runCatching{WeiyanClient.fetchUpdate()}.getOrNull() }
+   val ann=withContext(Dispatchers.IO){runCatching{WeiyanClient.fetchAnnouncement()}.getOrNull()}
    if(!ann.isNullOrBlank())announcement=ann
-   if(upd!=null&&WeiyanClient.isNewer(upd.version,BuildConfig.VERSION_NAME))updateInfo=upd
+  }
+  val release=withContext(Dispatchers.IO){runCatching{GitHubUpdate.fetch()}.getOrNull()}
+  if(release!=null&&GitHubUpdate.isNewer(release.version,BuildConfig.VERSION_NAME)&&release.apkUrl.isNotBlank()){
+   updateInfo=WeiyanUpdate(release.version,release.notes,release.apkUrl,false)
   }
  }
  fun update(p:Plan){plan=p;PlanStore.save(activity,p)}
