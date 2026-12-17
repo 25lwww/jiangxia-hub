@@ -372,8 +372,12 @@ class MainActivity:ComponentActivity(){
    today.forEach{l->val st=times.getOrElse(l.first-1){""}.substringBefore("-");val en=times.getOrElse(l.last-1){""}.substringAfter("-");Row(Modifier.fillMaxWidth().clickable{onOpen("课表")}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.width(88.dp)){Text("${l.first}-${l.last}",color=accent,fontSize=12.sp,fontWeight=FontWeight.Bold);Text("$st-$en",color=secondary,fontSize=10.sp)};Column(Modifier.weight(1f)){Text(l.name,fontSize=14.sp,color=fg,fontWeight=FontWeight.Medium);Text(l.room,fontSize=12.sp,color=secondary)}}}
   }}
   Spacer(Modifier.height(22.dp));SectionHeader("常用服务",fg,"管理"){onManage()}
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){plan.commonServices.take(3).forEach{service->ServiceCard(service,Modifier.weight(1f),fg,secondary,surface,onLongClick=if(service=="乐校通"){{onOpen("乐校通设置")}} else null){onOpen(when(service){"趣智校园"->"趣智校园";"快递取件"->"快递取件";"快递取件码"->"快递取件";"乐校通"->"乐校通";"宿舍购电","故障报修","教务系统","网上办事大厅","学校官网"->service;else->"生活"})}}}
-   if(plan.commonServices.size>3)Row(Modifier.fillMaxWidth().padding(top=9.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){plan.commonServices.drop(3).take(3).forEach{service->ServiceCard(service,Modifier.weight(1f),fg,secondary,surface,onLongClick=if(service=="乐校通"){{onOpen("乐校通设置")}} else null){onOpen(when(service){"趣智校园"->"趣智校园";"快递取件"->"快递取件";"快递取件码"->"快递取件";"乐校通"->"乐校通";"宿舍购电","故障报修","教务系统","网上办事大厅","学校官网"->service;else->"生活"})}}}
+   plan.commonServices.chunked(3).forEachIndexed{rowIndex,row->
+    Row(Modifier.fillMaxWidth().padding(top=if(rowIndex==0)0.dp else 9.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+     row.forEach{service->ServiceCard(service,Modifier.weight(1f),fg,secondary,surface,onLongClick=if(service=="乐校通"){{onOpen("乐校通设置")}} else null){onOpen(service)}}
+     repeat(3-row.size){Spacer(Modifier.weight(1f))}
+    }
+   }
   Spacer(Modifier.height(22.dp));SectionHeader("必备指南",fg,"管理"){onManageGuides()}
   val homeGuides=plan.homeGuides.mapNotNull{Guides.byId(it)}
   if(homeGuides.isEmpty())Text("暂无展示图片，点击右上角「管理」添加",fontSize=12.sp,color=secondary,modifier=Modifier.padding(vertical=6.dp))
@@ -396,7 +400,7 @@ class MainActivity:ComponentActivity(){
 }
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun ShortcutEditor(current:List<String>,close:()->Unit,save:(List<String>)->Unit){
- val allChoices=listOf("趣智校园","快递取件","乐校通","宿舍购电","故障报修","教务系统","网上办事大厅","学校官网")
+ val allChoices=listOf("趣智校园","快递取件","乐校通","宿舍购电","故障报修","教务系统","网上办事大厅","第二课堂","必备指南","学生缴费","学校官网")
  var selected by remember{mutableStateOf(current.toSet())}
  var items by remember{mutableStateOf((current.filter{it in allChoices}+allChoices.filter{it !in current}).distinct())}
  var dragging by remember{mutableStateOf<String?>(null)}
@@ -491,10 +495,10 @@ class MainActivity:ComponentActivity(){
     Row(verticalAlignment=Alignment.CenterVertically){Text("提前",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf(5,10,15,30).forEach{FilterChip(plan.minutes==it,{update(plan.copy(minutes=it))},label={Text("${it}分",maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
     Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("响铃","振动","静音").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i))},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
   }}
-  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","浅色","深色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}}}
+  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}}}
   Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
-  Spacer(Modifier.height(12.dp));BackupPanel(plan,update)
-  Spacer(Modifier.height(12.dp));AboutSection(activity,fg,secondary,surface,onUpdateFound)
+  Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)
+  Spacer(Modifier.height(13.dp));AboutSection(activity,fg,secondary,surface,onUpdateFound)
   Spacer(Modifier.height(15.dp))
  }
 }

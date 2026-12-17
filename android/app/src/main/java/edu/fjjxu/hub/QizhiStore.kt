@@ -39,6 +39,23 @@ object QizhiStore {
     fun clearBleSession(c:Context,s:QizhiClient.Session){prefs(c).edit().remove("ble:${owner(s)}").apply()}
     fun autoEndAt(c:Context,s:QizhiClient.Session):Long=prefs(c).getLong("autoe:${owner(s)}",0L)
     fun setAutoEndAt(c:Context,s:QizhiClient.Session,value:Long){prefs(c).edit().putLong("autoe:${owner(s)}",value).apply()}
+    // 待对账结算：关阀后金额可能延迟到账（短时用水、服务端结算滞后），先记下来事后核对
+    fun pendingSettlements(c:Context,s:QizhiClient.Session):List<PendingSettlement> = runCatching{
+        val raw=open(prefs(c).getString("pending:${owner(s)}",null))?:return emptyList()
+        val a=JSONArray(raw)
+        (0 until a.length()).mapNotNull{a.optJSONObject(it)}.map{PendingSettlement(it.optString("orderNo"),it.optString("sn"),it.optString("deviceName"),it.optLong("startedAt"),it.optLong("createdAt"),it.optInt("elapsedSec"))}
+    }.getOrDefault(emptyList())
+    private fun savePendingSettlements(c:Context,s:QizhiClient.Session,items:List<PendingSettlement>){
+        val a=JSONArray(); items.forEach{i->a.put(JSONObject().put("orderNo",i.orderNo).put("sn",i.sn).put("deviceName",i.deviceName).put("startedAt",i.startedAt).put("createdAt",i.createdAt).put("elapsedSec",i.elapsedSec))}
+        prefs(c).edit().putString("pending:${owner(s)}",seal(a.toString())).apply()
+    }
+    fun addPendingSettlement(c:Context,s:QizhiClient.Session,item:PendingSettlement){
+        val list=pendingSettlements(c,s).filter{it.orderNo!=item.orderNo}
+        savePendingSettlements(c,s,list+item)
+    }
+    fun removePendingSettlement(c:Context,s:QizhiClient.Session,orderNo:String){
+        savePendingSettlements(c,s,pendingSettlements(c,s).filter{it.orderNo!=orderNo})
+    }
     fun toggleFavorite(c:Context,s:QizhiClient.Session,device:QizhiClient.FullDevice):Boolean{
         val list=favorites(c,s).toMutableList();val key=if(device.projectId.isNotBlank())"${device.projectId}:${device.sn}" else "${device.sn}:${device.mac}"
         val index=list.indexOfFirst{val k=if(it.optString("projectId").isNotBlank())"${it.optString("projectId")}:${it.optString("snCode")}" else "${it.optString("snCode")}:${it.optString("macAddress")}";k==key}
@@ -46,3 +63,5 @@ object QizhiStore {
         list.add(JSONObject().put("projectId",device.projectId).put("deviceId",device.id).put("deviceName",device.name).put("snCode",device.sn).put("macAddress",device.mac).put("withholdMoney",device.withhold).put("onlineStatusId",device.online).put("bigTypeId",device.bigTypeId).put("smallTypeId",device.smallTypeId).put("isBle",device.isBle));saveFavorites(c,s,list);return true
     }
 }
+
+data class PendingSettlement(val orderNo:String,val sn:String,val deviceName:String,val startedAt:Long,val createdAt:Long,val elapsedSec:Int)

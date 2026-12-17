@@ -6,19 +6,21 @@ import CommonCrypto
 enum BackupError: LocalizedError {
     case shortPassword
     case badFile
+    case badVersion
     case decryptFailed
 
     var errorDescription: String? {
         switch self {
         case .shortPassword: return "备份密码至少8位"
         case .badFile: return "不是江夏校园通备份文件"
+        case .badVersion: return "备份文件版本过新，请更新应用"
         case .decryptFailed: return "密码错误或文件损坏"
         }
     }
 }
 
 enum BackupCrypto {
-    /// PBKDF2-HMAC-SHA256，240000 轮，32 字节（与 Android Backup.kt 一致）
+    /// PBKDF2-HMAC-SHA256，240000 轮，32 字节（与 Android 一致）
     static func deriveKey(password: String, salt: Data) -> SymmetricKey {
         let pass = Array(password.utf8)
         var key = [UInt8](repeating: 0, count: 32)
@@ -46,7 +48,8 @@ enum BackupCrypto {
         return Data(bytes)
     }
 
-    /// 导出：JXH1 + salt16 + nonce12 + AES-GCM(ciphertext + tag)
+    // MARK: 旧 JXH1 二进制（仅用于读取兼容）
+
     static func exportEncrypted(_ text: String, password: String) throws -> Data {
         guard password.count >= 8 else { throw BackupError.shortPassword }
         let salt = randomBytes(16)
@@ -81,6 +84,70 @@ enum BackupCrypto {
             throw BackupError.decryptFailed
         }
     }
+
+    // MARK: 新格式：JSON 信封（与 Android 完全一致）
+
+    static func exportEnvelope(payload: [String: Any], password: String, sections: [String]) throws -> Data {
+        guard password.count >= 8 else { throw BackupError.shortPassword }
+        let plain = try JSONSerialization.data(withJSONObject: payload, options: [])
+        let salt = randomBytes(16)
+        let nonceData = randomBytes(12)
+        let key = deriveKey(password: password, salt: salt)
+        let sealed = try AES.GCM.seal(plain, using: key, nonce: try AES.GCM.Nonce(data: nonceData))
+        var cipher = Data()
+        cipher.append(sealed.ciphertext)
+        cipher.append(sealed.tag)
+        let root: [String: Any] = [
+            "app": "jiangxia-hub",
+            "format": "jxhub-backup",
+            "version": 1,
+            "exportedAt": Int(Date().timeIntervalSince1970 * 1000),
+            "sections": sections,
+            "encryption": "pbkdf2-sha256-240000+aes-256-gcm",
+            "salt": salt.base64EncodedString(),
+            "nonce": nonceData.base64EncodedString(),
+            "ciphertext": cipher.base64EncodedString()
+        ]
+        return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    static func decryptPayload(_ bytes: Data, password: String) throws -> [String: Any] {
+        // 旧 JXH1
+        if bytes.count > 32 && bytes.prefix(4) == Data("JXH1".utf8) {
+            let text = try importEncrypted(bytes, password: password)
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                throw BackupError.badFile
+            }
+            return obj
+        }
+        guard let root = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            throw BackupError.badFile
+        }
+        if (root["format"] as? String) == "jxhub-backup" {
+            guard ((root["version"] as? Int) ?? 1) <= 1 else { throw BackupError.badVersion }
+            guard let saltB64 = root["salt"] as? String, let nonceB64 = root["nonce"] as? String,
+                  let cipherB64 = root["ciphertext"] as? String,
+                  let salt = Data(base64Encoded: saltB64), let nonceData = Data(base64Encoded: nonceB64),
+                  let cipher = Data(base64Encoded: cipherB64), cipher.count > 16 else {
+                throw BackupError.badFile
+            }
+            let tag = cipher.suffix(16)
+            let ct = cipher.prefix(cipher.count - 16)
+            let key = deriveKey(password: password, salt: salt)
+            do {
+                let box = try AES.GCM.SealedBox(nonce: try AES.GCM.Nonce(data: nonceData), ciphertext: ct, tag: tag)
+                let plain = try AES.GCM.open(box, using: key)
+                guard let obj = try? JSONSerialization.jsonObject(with: plain) as? [String: Any] else {
+                    throw BackupError.badFile
+                }
+                return obj
+            } catch {
+                throw BackupError.decryptFailed
+            }
+        }
+        // 明文 Plan JSON
+        return root
+    }
 }
 
 struct BackupFile: FileDocument {
@@ -102,13 +169,19 @@ struct BackupPanel: View {
     @EnvironmentObject var store: PlanStore
     @Environment(\.colorScheme) private var scheme
 
-    @State private var password = ""
-    @State private var message = ""
-    @State private var incoming: Plan?
-    @State private var showExporter = false
-    @State private var showJSONExporter = false
-    @State private var showImporter = false
+    @State private var sheet: BackupSheet?
+    @State private var parts: Set<String> = ["schedule", "settings", "qizhi"]
+    @State private var exportPwd = ""
+    @State private var importPwd = ""
+    @State private var importData: Data?
+    @State private var payload: [String: Any]?
     @State private var exportDoc: BackupFile?
+    @State private var showExporter = false
+    @State private var showImporter = false
+    @State private var exportName = "jiangxia-hub-backup.json"
+    @State private var message = ""
+
+    private var palette: HubPalette { HubPalette.resolve(theme: store.plan.theme, scheme: scheme) }
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -116,140 +189,294 @@ struct BackupPanel: View {
             Text("备份与恢复")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(palette.fg)
-            Text("备份文件与 Android 版互通（JXH1 加密格式），也可导出明文 JSON。")
+            Text("备份为加密 JSON 文件，与 Android 版兼容；导入时需要输入导出时的密码。")
                 .font(.system(size: 12))
                 .foregroundColor(palette.secondary)
-            SecureField("备份密码（至少8位）", text: $password)
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-            HStack(spacing: 10) {
-                Button("加密导出") { startEncryptedExport() }
-                    .font(.system(size: 13))
-                Button("导入备份") {
-                    if password.isEmpty { message = "请输入备份密码" } else { showImporter = true }
+            HStack(spacing: 8) {
+                Button(action: { sheet = .parts }) {
+                    Text("导出").font(.system(size: 14, weight: .medium))
+                        .foregroundColor(palette.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.accent, lineWidth: 1))
                 }
-                .font(.system(size: 13))
-                Button("导出 JSON") { startJSONExport() }
-                    .font(.system(size: 13))
+                .buttonStyle(PlainButtonStyle())
+                Button(action: { showImporter = true }) {
+                    Text("导入").font(.system(size: 14, weight: .medium))
+                        .foregroundColor(palette.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.accent, lineWidth: 1))
+                }
+                .buttonStyle(PlainButtonStyle())
             }
+            .padding(.top, 4)
             if !message.isEmpty {
-                Text(message)
-                    .font(.system(size: 12))
-                    .foregroundColor(palette.secondary)
+                Text(message).font(.system(size: 12)).foregroundColor(palette.secondary)
             }
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface)
         .cornerRadius(21)
-        .fileExporter(isPresented: $showExporter, document: exportDoc,
-                      contentType: .data, defaultFilename: "jiangxia-hub-backup.jxh") { result in
+        .sheet(item: $sheet) { item in
+            sheetContent(item)
+        }
+        .fileExporter(isPresented: $showExporter, document: exportDoc, contentType: .json,
+                      defaultFilename: exportName) { result in
             switch result {
-            case .success: message = "加密备份已导出"
+            case .success: message = "导出成功：\(partsSummary(parts))"
             case .failure(let e): message = "导出失败：\(e.localizedDescription)"
             }
+            exportDoc = nil
         }
-        .fileExporter(isPresented: $showJSONExporter, document: exportDoc,
-                      contentType: .json, defaultFilename: "jiangxia-hub-backup.json") { result in
-            switch result {
-            case .success: message = "JSON 已导出"
-            case .failure(let e): message = "导出失败：\(e.localizedDescription)"
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .data, .item],
+                      allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                importData = try Data(contentsOf: url)
+                importPwd = ""
+                sheet = .importPassword
+            } catch {
+                message = "读取文件失败：\(error.localizedDescription)"
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-            handleImport(result)
-        }
-        .sheet(item: $incoming) { backup in
-            BackupConflictView(plan: backup, localTerms: store.plan.terms.count,
-                               localLessons: store.plan.lessonCount, palette: palette) { mode in
-                incoming = nil
-                switch mode {
-                case .overwrite:
-                    store.apply(backup, merge: false)
-                    message = "备份已恢复（覆盖）"
-                case .merge:
-                    store.apply(backup, merge: true)
-                    message = "备份已合并（同名学期采用备份）"
-                case .cancel:
-                    break
+    }
+
+    @ViewBuilder
+    private func sheetContent(_ item: BackupSheet) -> some View {
+        let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
+        switch item {
+        case .parts:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("选择要导出的数据").font(.system(size: 18, weight: .semibold)).foregroundColor(palette.fg)
+                ForEach(backupParts.indices, id: \.self) { i in
+                    let part = backupParts[i]
+                    Button(action: { togglePart(part.0) }) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: parts.contains(part.0) ? "checkmark.square.fill" : "square")
+                                .foregroundColor(parts.contains(part.0) ? palette.accent : palette.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(part.1).font(.system(size: 14)).foregroundColor(palette.fg)
+                                Text(part.2).font(.system(size: 11)).foregroundColor(palette.secondary)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                Spacer()
+                HStack {
+                    Button("取消") { sheet = nil }.foregroundColor(palette.secondary)
+                    Spacer()
+                    Button("下一步") {
+                        if parts.isEmpty { message = "至少选择一项" } else { exportPwd = ""; sheet = .exportPassword }
+                    }
+                    .foregroundColor(palette.accent)
                 }
             }
-        }
-    }
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.bg.ignoresSafeArea())
 
-    private func startEncryptedExport() {
-        guard password.count >= 8 else { message = "备份密码至少8位"; return }
-        do {
-            let data = try BackupCrypto.exportEncrypted(Plan.export(store.plan), password: password)
-            exportDoc = BackupFile(data: data)
-            showExporter = true
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func startJSONExport() {
-        exportDoc = BackupFile(data: Data(Plan.export(store.plan).utf8))
-        showJSONExporter = true
-    }
-
-    private func handleImport(_ result: Result<[URL], Error>) {
-        do {
-            guard let url = try result.get().first else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let bytes = try Data(contentsOf: url)
-            let text: String
-            if bytes.prefix(4) == Data("JXH1".utf8) {
-                text = try BackupCrypto.importEncrypted(bytes, password: password)
-            } else {
-                text = String(data: bytes, encoding: .utf8) ?? ""
+        case .exportPassword:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("设置加密密码").font(.system(size: 18, weight: .semibold)).foregroundColor(palette.fg)
+                Text("密码至少 8 位，导入时需要输入同一个密码。").font(.system(size: 12)).foregroundColor(palette.secondary)
+                SecureField("备份密码", text: $exportPwd)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                Spacer()
+                HStack {
+                    Button("取消") { sheet = nil }.foregroundColor(palette.secondary)
+                    Spacer()
+                    Button("加密并导出") {
+                        do {
+                            guard exportPwd.count >= 8 else { message = "备份密码至少8位"; return }
+                            let data = try BackupCrypto.exportEnvelope(payload: buildBackupPayload(store.plan, parts: parts),
+                                                                       password: exportPwd, sections: Array(parts))
+                            let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
+                            exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
+                            exportDoc = BackupFile(data: data)
+                            sheet = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showExporter = true }
+                        } catch {
+                            message = error.localizedDescription
+                        }
+                    }
+                    .foregroundColor(palette.accent)
+                }
             }
-            let plan = try Plan.parse(text)
-            incoming = plan
-            message = "预览：备份中有 \(plan.lessonCount) 门课程；现有数据有 \(store.plan.lessonCount) 门"
-        } catch {
-            message = error.localizedDescription
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.bg.ignoresSafeArea())
+
+        case .importPassword:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("输入备份密码").font(.system(size: 18, weight: .semibold)).foregroundColor(palette.fg)
+                Text("密码正确才能解密并进入导入确认；输错不会影响本地数据。").font(.system(size: 12)).foregroundColor(palette.secondary)
+                SecureField("备份密码", text: $importPwd)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                Spacer()
+                HStack {
+                    Button("取消") { sheet = nil; importData = nil }.foregroundColor(palette.secondary)
+                    Spacer()
+                    Button("下一步") {
+                        guard let bytes = importData else { sheet = nil; return }
+                        guard !importPwd.isEmpty else { message = "请输入备份密码"; return }
+                        do {
+                            payload = try BackupCrypto.decryptPayload(bytes, password: importPwd)
+                            sheet = .preview
+                        } catch {
+                            message = error.localizedDescription
+                        }
+                    }
+                    .foregroundColor(palette.accent)
+                }
+            }
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.bg.ignoresSafeArea())
+
+        case .preview:
+            let localTerms = store.plan.terms.count
+            let localLessons = store.plan.lessonCount
+            let summary = backupPayloadSummary(payload ?? [:])
+            VStack(alignment: .leading, spacing: 12) {
+                Text("导入预览").font(.system(size: 18, weight: .semibold)).foregroundColor(palette.fg)
+                Text("本地：\(localTerms) 个学期 / \(localLessons) 门课程\n备份：\(summary.0) 个学期 / \(summary.1) 门课程")
+                    .font(.system(size: 13)).foregroundColor(palette.fg)
+                Text("覆盖：用备份替换本地课表与设置。\n合并：保留本地其他学期，同名学期采用备份；设置保留本地；常用设备收藏取并集。")
+                    .font(.system(size: 12)).foregroundColor(palette.secondary)
+                Spacer()
+                HStack(spacing: 16) {
+                    Button("取消") { sheet = nil }.foregroundColor(palette.secondary)
+                    Spacer()
+                    Button("合并") {
+                        guard let payload = payload else { sheet = nil; return }
+                        store.replace(applyMergePayload(store.plan, payload: payload))
+                        applyQizhiFavorites(payload, overwrite: false)
+                        sheet = nil
+                        message = "导入完成（合并）"
+                    }
+                    .foregroundColor(palette.accent)
+                    Button("覆盖") {
+                        guard let payload = payload else { sheet = nil; return }
+                        store.replace(applyOverwritePayload(store.plan, payload: payload))
+                        applyQizhiFavorites(payload, overwrite: true)
+                        sheet = nil
+                        message = "导入完成（覆盖）"
+                    }
+                    .foregroundColor(palette.accent)
+                }
+            }
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.bg.ignoresSafeArea())
+        }
+    }
+
+    private func togglePart(_ key: String) {
+        if parts.contains(key) { parts.remove(key) } else { parts.insert(key) }
+    }
+
+    private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
+        guard let arr = payload["qizhiFavorites"] as? [[String: Any]], let s = QizhiAPI.savedSession() else { return }
+        if overwrite { QizhiStore.replaceFavorites(s, arr) } else { QizhiStore.mergeFavorites(s, arr) }
+    }
+}
+
+enum BackupSheet: Identifiable {
+    case parts
+    case exportPassword
+    case importPassword
+    case preview
+
+    var id: String {
+        switch self {
+        case .parts: return "parts"
+        case .exportPassword: return "exportPassword"
+        case .importPassword: return "importPassword"
+        case .preview: return "preview"
         }
     }
 }
 
-extension Plan: Identifiable {
-    var id: String { activeTerm + "|" + String(lessonCount) }
+private let backupParts: [(String, String, String)] = [
+    ("schedule", "课表与学期", "全部学期、课程、开学日期与当前学期"),
+    ("settings", "设置与首页", "主题、提醒、常用服务、必备指南展示"),
+    ("qizhi", "趣智校园", "常用设备收藏")
+]
+
+private let backupSettingKeys = [
+    "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
+    "full", "showOtherWeeks", "commonServices", "homeGuides"
+]
+
+private func partsSummary(_ parts: Set<String>) -> String {
+    backupParts.filter { parts.contains($0.0) }.map { $0.1 }.joined(separator: "、")
 }
 
-enum BackupImportMode {
-    case overwrite, merge, cancel
-}
-
-struct BackupConflictView: View {
-    let plan: Plan
-    let localTerms: Int
-    let localLessons: Int
-    let palette: HubPalette
-    let onPick: (BackupImportMode) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("备份冲突预览")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(palette.fg)
-            Text("本地 \(localTerms) 个学期 / \(localLessons) 门课程\n备份 \(plan.terms.count) 个学期 / \(plan.lessonCount) 门课程\n选择覆盖本地，或以学期名称合并（同名学期采用备份）。")
-                .font(.system(size: 13))
-                .foregroundColor(palette.secondary)
-                .lineSpacing(4)
-            Button("全部覆盖") { onPick(.overwrite) }
-                .foregroundColor(palette.accent)
-            Button("合并") { onPick(.merge) }
-                .foregroundColor(palette.accent)
-            Button("取消") { onPick(.cancel) }
-                .foregroundColor(palette.secondary)
-            Spacer()
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.bg.ignoresSafeArea())
+private func buildBackupPayload(_ plan: Plan, parts: Set<String>) -> [String: Any] {
+    var payload: [String: Any] = [:]
+    let planObj = (try? JSONSerialization.jsonObject(with: Data(Plan.export(plan).utf8))) as? [String: Any] ?? [:]
+    if parts.contains("schedule") {
+        payload["terms"] = planObj["terms"] ?? []
+        payload["activeTerm"] = planObj["activeTerm"] ?? ""
     }
+    if parts.contains("settings") {
+        var settings: [String: Any] = [:]
+        for k in backupSettingKeys { if let v = planObj[k] { settings[k] = v } }
+        payload["settings"] = settings
+    }
+    if parts.contains("qizhi") {
+        let favs = QizhiAPI.savedSession().map { QizhiStore.favorites($0) } ?? []
+        payload["qizhiFavorites"] = favs
+    }
+    return payload
+}
 
+private func backupPayloadSummary(_ payload: [String: Any]) -> (Int, Int) {
+    guard let arr = payload["terms"] as? [[String: Any]] else { return (0, 0) }
+    var lessons = 0
+    for t in arr { lessons += (t["lessons"] as? [[String: Any]])?.count ?? 0 }
+    return (arr.count, lessons)
+}
+
+private func applyOverwritePayload(_ local: Plan, payload: [String: Any]) -> Plan {
+    var planObj = (try? JSONSerialization.jsonObject(with: Data(Plan.export(local).utf8))) as? [String: Any] ?? [:]
+    if let terms = payload["terms"] { planObj["terms"] = terms }
+    if let active = payload["activeTerm"] { planObj["activeTerm"] = active }
+    if let settings = payload["settings"] as? [String: Any] {
+        for k in backupSettingKeys { if let v = settings[k] { planObj[k] = v } }
+    } else {
+        for k in backupSettingKeys { if let v = payload[k] { planObj[k] = v } }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: planObj),
+          let parsed = try? Plan.decodeJSON(data), !parsed.terms.isEmpty else { return local }
+    return parsed
+}
+
+private func applyMergePayload(_ local: Plan, payload: [String: Any]) -> Plan {
+    var planObj = (try? JSONSerialization.jsonObject(with: Data(Plan.export(local).utf8))) as? [String: Any] ?? [:]
+    if let backupTerms = payload["terms"] as? [[String: Any]] {
+        let backupTitles = backupTerms.compactMap { $0["title"] as? String }
+        let localTerms = (planObj["terms"] as? [[String: Any]]) ?? []
+        let kept = localTerms.filter { t in
+            guard let title = t["title"] as? String else { return true }
+            return !backupTitles.contains(title)
+        }
+        let merged = kept + backupTerms
+        planObj["terms"] = merged
+        let titles = merged.compactMap { $0["title"] as? String }
+        let localActive = planObj["activeTerm"] as? String ?? ""
+        let backupActive = payload["activeTerm"] as? String ?? ""
+        if titles.contains(localActive) { planObj["activeTerm"] = localActive }
+        else if titles.contains(backupActive) { planObj["activeTerm"] = backupActive }
+        else { planObj["activeTerm"] = titles.first ?? "" }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: planObj),
+          let parsed = try? Plan.decodeJSON(data), !parsed.terms.isEmpty else { return local }
+    return parsed
 }

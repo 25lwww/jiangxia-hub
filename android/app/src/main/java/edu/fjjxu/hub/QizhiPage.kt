@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -43,7 +44,7 @@ private data class WaterDevice(
     val activeOrder:String="",val owner:Boolean=false,val autoEndAt:Long=0L,val ledgerMac:String=mac
 )
 
-private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 to "15分",20 to "20分",30 to "30分")
+private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8分",10 to "10分")
 
 @Composable fun QizhiPage(activity:Activity,fg:Color,secondary:Color,surface:Color,padding:PaddingValues){
     val context=activity.applicationContext
@@ -57,13 +58,15 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
     var status by remember{mutableStateOf("")}
     var wallet by remember{mutableStateOf("")}
     var keepScreen by remember{mutableStateOf(context.getSharedPreferences("qizhi_session",0).getBoolean("keep_screen",false))}
-    var countdownChoice by remember{mutableIntStateOf(context.getSharedPreferences("qizhi_session",0).getInt("countdown_minutes",0))}
+    val savedCountdown=context.getSharedPreferences("qizhi_session",0).getInt("countdown_minutes",5)
+    var countdownChoice by remember{mutableIntStateOf(if(COUNTDOWN_CHOICES.any{it.first==savedCountdown})savedCountdown else 5)}
     var bills by remember{mutableStateOf(emptyList<QizhiClient.Bill>())}
     var billMonth by remember{mutableStateOf(java.time.YearMonth.now())}
     val found=remember{mutableStateListOf<FoundWaterDevice>()}
     val devices=remember{mutableStateListOf<WaterDevice>()}
     var activeOrder by remember{mutableStateOf<WaterDevice?>(null)}
     var pendingBleStart by remember{mutableStateOf<WaterDevice?>(null)}
+    var expandedFound by remember{mutableStateOf<String?>(null)}
     var startedAt by remember{mutableLongStateOf(0L)}
     var elapsed by remember{mutableLongStateOf(0L)}
     val adapter=(context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -145,6 +148,65 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
             }
         }
     }
+    /** 关阀后金额延迟到账时，先登记待对账，稍后用结算接口/账单核对 */
+    fun registerPending(orderNo:String,device:WaterDevice,startedAtMs:Long){
+        val s=session?:return
+        if(orderNo.isBlank())return
+        val now=System.currentTimeMillis()
+        val elapsed=if(startedAtMs>0)((now-startedAtMs)/1000).toInt().coerceAtLeast(0) else 0
+        QizhiStore.addPendingSettlement(context,s,PendingSettlement(orderNo,device.sn,device.name,startedAtMs,now,elapsed))
+    }
+    fun reconcilePending(){
+        val s=session?:return
+        scope.launch{
+            val list=QizhiStore.pendingSettlements(context,s)
+            if(list.isEmpty())return@launch
+            var resolvedName:String?=null
+            var resolvedAmount:Double?=null
+            for(item in list){
+                val age=System.currentTimeMillis()-item.createdAt
+                if(age>7L*24*3600*1000){QizhiStore.removePendingSettlement(context,s,item.orderNo);continue}
+                var amount:Double?=null
+                // ① 直接问这一单的结算结果（consumeMoney 单位是厘，数字）
+                val res=withContext(Dispatchers.IO){runCatching{QizhiClient.consumeResult(s,item.sn,item.orderNo)}.getOrNull()
+                }
+                val raw=res?.data?.optDouble("consumeMoney",Double.NaN)?:Double.NaN
+                if(raw.isFinite()&&raw>0.0)amount=raw/1000.0
+                // ② 回退账单列表（consumeMoney 是元，字符串；金额未算好时是占位 "0.0"）
+                if(amount==null){
+                    val ym=java.time.Instant.ofEpochMilli(item.createdAt).atZone(java.time.ZoneId.systemDefault()).let{java.time.YearMonth.of(it.year,it.monthValue)}
+                    val bills=withContext(Dispatchers.IO){runCatching{QizhiClient.monthBills(s,ym.toString())}.getOrNull()?.second}.orEmpty()
+                    val bill=bills.firstOrNull{it.orderId==item.orderNo}
+                    val m=bill?.money?.toDoubleOrNull()
+                    if(m!=null&&m>0.0)amount=m
+                    else if(bill!=null&&m==null&&age>6L*3600*1000)amount=0.0
+                    else if(bill==null&&raw.isFinite()&&raw==0.0&&age>10*60*1000)amount=0.0
+                    else if(bill==null&&!raw.isFinite()&&age>24L*3600*1000)amount=0.0
+                }
+                if(amount!=null){
+                    QizhiStore.removePendingSettlement(context,s,item.orderNo)
+                    resolvedName=item.deviceName; resolvedAmount=amount
+                }
+            }
+            if(resolvedAmount!=null){
+                val amt=resolvedAmount!!
+                status=if(amt>0.0)"上一笔用水已结算：${resolvedName?:"热水器"} 消费 ¥${"%.3f".format(amt)}" else "上一笔用水已结束，无消费"
+            }
+        }
+    }
+
+    /** 清空页面信息流：账单、附近设备、已查询但未收藏的设备；星标设备与进行中的订单保留 */
+    fun clearPage(){
+        found.clear()
+        bills=emptyList()
+        expandedFound=null
+        devices.removeAll{!it.favourite&&it.activeOrder.isBlank()}
+        val stillActive=devices.firstOrNull{it.activeOrder.isNotBlank()&&it.owner}
+        activeOrder=stillActive
+        if(stillActive==null){startedAt=0L;elapsed=0L}
+        wallet=""
+        status=""
+    }
     fun refreshWallet(){
         val s=session?:return
         scope.launch{busy=true;val res=withContext(Dispatchers.IO){runCatching{QizhiClient.wallet(s)}};busy=false
@@ -172,14 +234,29 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
             busy=false
         }
     }
-    fun inspectDevice(d:WaterDevice){
+    fun inspectDevice(d:WaterDevice,expand:Boolean=false){
         val s=session?:return
         scope.launch{busy=true
             val hydrated=hydrate(s,d)
             if(hydrated==null){busy=false;status="未能核验设备信息/订单状态，暂不加入可控设备";return@launch}
             val favorite=QizhiStore.favorites(context,s).any{it.optString("snCode")==hydrated.sn&&it.optString("projectId")==hydrated.projectId}
             setDevice(hydrated.copy(favourite=favorite));busy=false
+            if(expand)expandedFound=hydrated.mac
             status=if(hydrated.activeOrder.isNotBlank())"已恢复本人进行中的订单" else "设备已验证空闲，可以开始使用"
+        }
+    }
+    /** 扫描结束后自动识别附近设备，让列表直接显示设备名称 */
+    fun hydrateFound(){
+        val s=session?:return
+        val list=found.toList()
+        if(list.isEmpty())return
+        scope.launch{
+            for(f in list){
+                if(devices.any{it.mac==f.mac})continue
+                val hydrated=hydrate(s,WaterDevice("热水器",f.mac,"","","",0,0,null))?:continue
+                val favorite=QizhiStore.favorites(context,s).any{it.optString("snCode")==hydrated.sn&&it.optString("projectId")==hydrated.projectId}
+                setDevice(hydrated.copy(favourite=favorite))
+            }
         }
     }
     fun startUsage(device:WaterDevice){
@@ -230,6 +307,7 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
                 if(ble!=null&&ble.sn==device.sn){
                     when(val res=QizhiBleController.close(context,s,ble)){
                         is QizhiBleController.CloseResult.Closed->{clearActiveOrder(device);val money=res.result?.data?.optString("upMoney").orEmpty();status="蓝牙用水已结束并完成结算"+(if(money.isNotBlank())" · 消费 ¥$money" else "")}
+                        is QizhiBleController.CloseResult.SettledPending->{registerPending(ble.orderNo,device,startedAt);clearActiveOrder(device);status=res.message}
                         is QizhiBleController.CloseResult.Pending->status=res.message
                         is QizhiBleController.CloseResult.Failed->status=res.message
                     }
@@ -248,9 +326,15 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
                         val current=check.data?.optString("orderNo","").orEmpty();val stillOwner=check.data?.optBoolean("isOwner",false)?:false
                         if(current.isBlank()||current!=device.activeOrder){
                             val result=withContext(Dispatchers.IO){runCatching{QizhiClient.consumeResult(s,device.sn,device.activeOrder)}}.getOrNull()
-                            clearActiveOrder(device)
                             val raw=result?.data?.optDouble("consumeMoney",Double.NaN)?:Double.NaN
-                            status=if(raw.isFinite())"关水已确认，消费 ¥${"%.3f".format(raw/1000.0)}" else "关水已确认，结算金额稍后更新"
+                            if(raw.isFinite()&&raw>0.0){
+                                clearActiveOrder(device)
+                                status="关水已确认，消费 ¥${"%.3f".format(raw/1000.0)}"
+                            }else{
+                                registerPending(device.activeOrder,device,startedAt)
+                                clearActiveOrder(device)
+                                status="关水已确认，金额稍后到账（账单有延迟）"
+                            }
                             return@launch
                         }
                         if(!stillOwner){status="订单状态变化，已停止自动复核，请重新检查";return@launch}
@@ -264,13 +348,16 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
     }
 
     LaunchedEffect(session?.loginCode){
-        if(session!=null){phone=session!!.telephone;loadLocalState();restoreFavorites()}
+        if(session!=null){
+            phone=session!!.telephone;loadLocalState();restoreFavorites();reconcilePending()
+            while(true){delay(20000);reconcilePending()}
+        }
     }
     val permissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
         if(result.values.all{it}){
             val pending=pendingBleStart
             if(pending!=null){pendingBleStart=null;status="";startUsage(pending)}
-            else beginWaterScan(context,adapter,found,{scanning=true},{scanning=false;status=it})
+            else beginWaterScan(context,adapter,found,{scanning=true},{scanning=false;status=it;hydrateFound()})
         } else {pendingBleStart=null;status="蓝牙权限未授予，可在设置中允许后重试"}
     }
     fun blePermissions():Array<String> = if(Build.VERSION.SDK_INT>=31)arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -278,7 +365,15 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
     fun scan(){
         if(adapter==null||!adapter.isEnabled){status="请先开启蓝牙";return}
         if(missingBlePermission())permissionLauncher.launch(blePermissions())
-        else beginWaterScan(context,adapter,found,{scanning=true},{scanning=false;status=it})
+        else beginWaterScan(context,adapter,found,{scanning=true},{scanning=false;status=it;hydrateFound()})
+    }
+
+    fun requestStart(device:WaterDevice){
+        if(device.isBle!=false&&missingBlePermission()){
+            pendingBleStart=device
+            status="请授予附近设备/蓝牙权限后自动开始"
+            permissionLauncher.launch(blePermissions())
+        } else startUsage(device)
     }
 
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
@@ -320,7 +415,7 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
         }else{
             QzCard(surface){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){Text(session?.userName?.ifBlank{"趣智校园账户"}?:"趣智校园账户",style=MaterialTheme.typography.titleMedium,color=fg);Text(phone,fontSize=12.sp,color=secondary)}
+                    Column(Modifier.weight(1f)){Text(session?.userName?.takeIf{it.isNotBlank()&&it!="null"}?:"江夏学子",style=MaterialTheme.typography.titleMedium,color=fg);Text(maskPhone(phone),fontSize=12.sp,color=secondary)}
                     TextButton(onClick={QizhiClient.clear(context);session=null;devices.clear();activeOrder=null;startedAt=0;wallet="";status="已退出登录"}){Text("退出")}
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
@@ -328,45 +423,54 @@ private val COUNTDOWN_CHOICES=listOf(0 to "关闭",5 to "5分",10 to "10分",15 
                     TextButton(onClick={refreshWallet()},enabled=!busy){Text(if(wallet.isBlank())"读取余额" else "余额 ¥$wallet")}
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){Text("用水时屏幕常亮",Modifier.weight(1f),fontSize=13.sp,color=fg);Switch(keepScreen,{keepScreen=it})}
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                     Text("超时关水",fontSize=12.sp,color=secondary)
-                    COUNTDOWN_CHOICES.forEach{(m,label)->FilterChip(countdownChoice==m,{countdownChoice=m;context.getSharedPreferences("qizhi_session",0).edit().putInt("countdown_minutes",m).apply()},label={Text(label,maxLines=1,softWrap=false)})}
+                    Spacer(Modifier.width(5.dp))
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
+                        COUNTDOWN_CHOICES.forEach{(m,label)->FilterChip(countdownChoice==m,{countdownChoice=m;context.getSharedPreferences("qizhi_session",0).edit().putInt("countdown_minutes",m).apply()},label={Text(label,maxLines=1,softWrap=false)})}
+                    }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    TextButton(onClick={refreshBills()},enabled=!busy){Text("读取账单")}
+                    TextButton(onClick={refreshBills()},enabled=!busy){Text("读取历史账单")}
                     TextButton(onClick={restoreFavorites()},enabled=!busy){Text("刷新常用")}
+                    TextButton(onClick={clearPage()},enabled=!busy){Text("清空",color=MaterialTheme.colorScheme.error)}
                 }
             }
             if(found.isNotEmpty())QzCard(surface){
                 Text("附近设备",style=MaterialTheme.typography.titleSmall,color=fg)
-                found.sortedByDescending{it.rssi}.forEach{f->Row(Modifier.fillMaxWidth().clickable{inspectDevice(WaterDevice("热水器",f.mac,"","","",0,0,null))}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(f.mac,color=fg,fontSize=12.sp);Text("信号 ${f.rssi} dBm",color=secondary,fontSize=11.sp)};Text("查询并添加",color=MaterialTheme.colorScheme.primary,fontSize=12.sp)}}
+                found.sortedByDescending{it.rssi}.forEach{f->
+                    val dev=devices.firstOrNull{it.mac==f.mac}
+                    if(dev==null){
+                        Row(Modifier.fillMaxWidth().clickable{inspectDevice(WaterDevice("热水器",f.mac,"","","",0,0,null),true)}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                            Column(Modifier.weight(1f)){Text("热水器",color=fg,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text("信号 ${f.rssi} dBm",color=secondary,fontSize=11.sp)}
+                            if(busy)Text("识别中…",color=secondary,fontSize=12.sp)
+                        }
+                    }else{
+                        Row(Modifier.fillMaxWidth().clickable{expandedFound=if(expandedFound==dev.mac)null else dev.mac}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                            Column(Modifier.weight(1f)){Text(dev.name,color=fg,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text("信号 ${f.rssi} dBm",color=secondary,fontSize=11.sp)}
+                            if(dev.favourite)Text("★",color=MaterialTheme.colorScheme.primary,fontSize=12.sp)
+                        }
+                        if(expandedFound==dev.mac){
+                            DeviceBlock(dev,fg,secondary,busy,elapsed,
+                                onFavorite={setFavoriteState(dev,!dev.favourite);status=if(!dev.favourite)"已加入常用设备" else "已移出常用设备"},
+                                onToggleChannel={val currentlyBle=dev.isBle!=false;val next=!currentlyBle;setDevice(dev.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"},
+                                onStart={requestStart(dev)},
+                                onStop={stopUsage(dev)})
+                        }
+                    }
+                }
             }
             if(bills.isNotEmpty())QzCard(surface){
                 Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={billMonth=billMonth.minusMonths(1);refreshBills()}){Text("‹")};Text(billMonth.toString(),Modifier.weight(1f),color=fg);TextButton(onClick={billMonth=billMonth.plusMonths(1);refreshBills()}){Text("›")}}
                 bills.take(20).forEach{b->Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(b.description.ifBlank{"趣智消费"},fontSize=12.sp,color=fg);Text(b.date,fontSize=10.sp,color=secondary)};Text("¥${b.money}",fontSize=12.sp,color=fg)}}
             }
-            devices.forEach{device->
+            devices.filter{d->found.none{it.mac==d.mac}}.forEach{device->
                 QzCard(surface){
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Column(Modifier.weight(1f)){Text(device.name,style=MaterialTheme.typography.titleSmall,color=fg);Text(device.sn,color=secondary,fontSize=11.sp)}
-                        TextButton(onClick={setFavoriteState(device,!device.favourite);status=if(!device.favourite)"已加入常用设备" else "已移出常用设备"}){Text(if(device.favourite)"★ 常用" else "☆ 收藏")}
-                    }
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Text(if(device.isBle!=false)"通道：蓝牙直连" else "通道：云端",fontSize=12.sp,color=secondary,modifier=Modifier.weight(1f))
-                        TextButton(onClick={val currentlyBle=device.isBle!=false;val next=!currentlyBle;setDevice(device.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"}){Text("切换通道")}
-                    }
-                    if(device.activeOrder.isNotBlank()){
-                        Text("用水中 · ${elapsed/60}分${elapsed%60}秒",color=Color(0xFF4C9875),fontSize=13.sp)
-                        Button(onClick={stopUsage(device)},enabled=!busy){Text(if(busy)"正在复核…" else "结束用水")}
-                    }else{
-                        Button(onClick={
-                            if(device.isBle!=false&&missingBlePermission()){
-                                pendingBleStart=device
-                                status="请授予附近设备/蓝牙权限后自动开始"
-                                permissionLauncher.launch(blePermissions())
-                            } else startUsage(device)
-                        },enabled=!busy){Text(if(busy)"处理中…" else "开始用水")}
-                    }
+                    DeviceBlock(device,fg,secondary,busy,elapsed,
+                        onFavorite={setFavoriteState(device,!device.favourite);status=if(!device.favourite)"已加入常用设备" else "已移出常用设备"},
+                        onToggleChannel={val currentlyBle=device.isBle!=false;val next=!currentlyBle;setDevice(device.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"},
+                        onStart={requestStart(device)},
+                        onStop={stopUsage(device)})
                 }
             }
         }
@@ -396,3 +500,24 @@ private fun beginWaterScan(context:Context,adapter:BluetoothAdapter?,found:Mutab
     runCatching{scanner.startScan(null,settings,callback)}.onFailure{main.post{onStop(it.message?:"启动扫描失败")}}
     Thread{Thread.sleep(12_000);runCatching{scanner.stopScan(callback)};main.post{onStop(if(found.isEmpty())"扫描结束，未发现趣智校园热水器" else "扫描结束，发现 ${found.size} 台设备")}}.start()
 }
+
+@Composable private fun DeviceBlock(device:WaterDevice,fg:Color,secondary:Color,busy:Boolean,elapsed:Long,onFavorite:()->Unit,onToggleChannel:()->Unit,onStart:()->Unit,onStop:()->Unit){
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){Text(device.name,style=MaterialTheme.typography.titleSmall,color=fg);Text(device.sn,color=secondary,fontSize=11.sp)}
+            TextButton(onClick=onFavorite){Text(if(device.favourite)"★ 常用" else "☆ 收藏")}
+        }
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(if(device.isBle!=false)"通道：蓝牙直连" else "通道：云端",fontSize=12.sp,color=secondary,modifier=Modifier.weight(1f))
+            TextButton(onClick=onToggleChannel){Text("切换通道")}
+        }
+        if(device.activeOrder.isNotBlank()){
+            Text("用水中 · ${elapsed/60}分${elapsed%60}秒",color=Color(0xFF4C9875),fontSize=13.sp)
+            Button(onClick=onStop,enabled=!busy){Text(if(busy)"正在复核…" else "结束用水")}
+        }else{
+            Button(onClick=onStart,enabled=!busy){Text(if(busy)"处理中…" else "开始用水")}
+        }
+    }
+}
+
+private fun maskPhone(phone:String):String = if(phone.length>=7) phone.take(3)+"****"+phone.takeLast(4) else phone

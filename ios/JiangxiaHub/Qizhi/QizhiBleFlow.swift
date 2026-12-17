@@ -10,6 +10,8 @@ enum QzBleOpenResult {
 
 enum QzBleCloseResult {
     case closed(QzApiResult?)
+    /// 阀门已确认关闭，但账单结算未确认（可退出用水中状态、停止计时）
+    case settledPending(String)
     case pending(String)
     case failed(String)
 }
@@ -44,11 +46,25 @@ enum QzBleFlow {
         }
         guard let state = ble.query() else {
             ble.disconnect()
-            return .failed("未能读取设备状态")
+            return .failed("设备无响应，请靠近后重试")
+        }
+        // 与 LinYu BleShowerController 一致：state=3/6 是「已关阀但留有未结算消费记录」
+        if state.state == 3 || state.state == 6 {
+            let outcome = settlePending(session: session, ble: ble, state: state)
+            if !outcome.uploaded {
+                ble.disconnect()
+                return .failed("设备有未结算记录，自动补结算失败：\(outcome.message)")
+            }
+            if !outcome.cleared {
+                ble.disconnect()
+                return .failed("账单已结清，设备清理未确认，请靠近后重试")
+            }
+            ble.disconnect()
+            return .failed("上笔账单已结清，请重新点一次「开始用水」")
         }
         if state.state != 0 {
             ble.disconnect()
-            return .failed("设备状态为 \(state.state)，需要先按 LinYu 遗留订单流程恢复；本次未开阀")
+            return .failed(state.state == 1 ? "设备当前正在使用中" : "设备当前状态（\(state.state)）不可开启，请稍后重试")
         }
         guard let signature = BleSignBuilder.signRateOrder(loginCode: session.loginCode, telephone: session.telephone,
                                                           deviceId: device.id, xfModel: "0",
@@ -83,13 +99,63 @@ enum QzBleFlow {
         return .opened(newSession)
     }
 
+    struct SettleOutcome {
+        let uploaded: Bool
+        let cleared: Bool
+        let message: String
+    }
+
+    private static func reportFail(session: QzSession, bleSession s: QzBleSession) {
+        if s.consumeDate.isEmpty { return }
+        guard let sig = BleSignBuilder.signFail(loginCode: session.loginCode, telephone: session.telephone,
+                                                consumeDate: s.consumeDate) else { return }
+        _ = QizhiAPI.bleFail(session, consumeDate: s.consumeDate, signature: sig)
+    }
+
+    /// 补结算（对齐 LinYu settlePending）：0x85 采集 → 上传（xfData 小写签名）→ 解密 clData → 0x86 写回 → 复查 state==0
+    static func settlePending(session: QzSession, ble: QzBLE, state: QzDeviceState) -> SettleOutcome {
+        guard let payload = ble.collect() else {
+            return SettleOutcome(uploaded: false, cleared: false, message: "未能读取消费数据")
+        }
+        if payload.count < 42 || payload[0] != 0x80 {
+            return SettleOutcome(uploaded: false, cleared: false, message: "设备返回的消费数据无效，请靠近后重试")
+        }
+        let xfData = BleFrame.toHex(payload).lowercased()
+        guard let sig = BleSignBuilder.signUpload(loginCode: session.loginCode, telephone: session.telephone,
+                                                  xfData: xfData) else {
+            return SettleOutcome(uploaded: false, cleared: false, message: "签名失败")
+        }
+        let upload = QizhiAPI.bleUpload(session, proto: state.protocolType, random: state.randomNumber,
+                                        xfData: xfData, signature: sig)
+        let accepted = upload.ok || upload.code == 0 || upload.code == 206 || upload.code == 209
+        let allowNullData = upload.code == 206 || upload.code == 209
+        if !accepted || (upload.data == nil && !allowNullData) {
+            let base = upload.message.isEmpty ? "上传失败" : upload.message
+            let suffix = upload.code != 0 ? "（错误码 \(upload.code)）" : ""
+            return SettleOutcome(uploaded: false, cleared: false, message: base + suffix)
+        }
+        let clData = (upload.data?["clData"] as? String) ?? ""
+        let plain = KlcxkjCrypto.decryptByAes(clData)
+        var backHex = ""
+        if let plain = plain {
+            if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
+        }
+        let back = BleFrame.fromHex(backHex)
+        var cleared = false
+        for attempt in 0..<2 {
+            if let b = back, !b.isEmpty { _ = ble.writeBack(b) }
+            if ble.query(timeout: 4)?.state == 0 { cleared = true; break }
+            if attempt == 0 { Thread.sleep(forTimeInterval: 0.4) }
+        }
+        return SettleOutcome(uploaded: true, cleared: cleared, message: "")
+    }
+
     static func close(session: QzSession, bleSession s: QzBleSession) -> QzBleCloseResult {
         guard let pid = UUID(uuidString: s.peripheralId) else {
             return .failed("缺少蓝牙设备标识，请重新扫描")
         }
         let ble = QzBLE()
-        let connectResult = ble.connect(identifier: pid)
-        switch connectResult {
+        switch ble.connect(identifier: pid) {
         case .ready:
             break
         case .noService:
@@ -99,64 +165,77 @@ enum QzBleFlow {
             ble.disconnect()
             return .pending("关水流程需要重新连接：\(reason)")
         }
+        // ① 关阀
         if !ble.closeValve() {
+            reportFail(session: session, bleSession: s)
             ble.disconnect()
             return .pending("设备未确认关水；保留订单，重新连接后可复核")
         }
+        // ② 关阀后必须断开重连再采集（同一连接里采集会被服务端判 226）
         ble.disconnect()
         Thread.sleep(forTimeInterval: 0.6)
-        if case .failed(let reason) = ble.connect(identifier: pid) {
-            return .pending("设备已确认关阀，结算待复核；请重新靠近设备重试（\(reason)）")
+        var reconnected = false
+        if case .ready = ble.connect(identifier: pid) { reconnected = true } else {
+            Thread.sleep(forTimeInterval: 0.5)
+            if case .ready = ble.connect(identifier: pid) { reconnected = true }
         }
-        var state: QzDeviceState?
-        for _ in 0..<3 where state == nil {
-            state = ble.query(timeout: 4)
-            if state == nil { Thread.sleep(forTimeInterval: 0.6) }
+        if !reconnected { return .settledPending("已关闭，结算待完成；再次连接后重试") }
+        // ③ 读状态，等机械阀从 state=1 落稳
+        var st: QzDeviceState?
+        for attempt in 0..<3 {
+            st = ble.query(timeout: 4)
+            if st != nil { break }
+            if attempt < 2 { Thread.sleep(forTimeInterval: 0.6) }
         }
-        guard let st = state else {
-            return .pending("关阀已发出，设备状态暂未确认")
+        if let s1 = st, s1.state == 1 {
+            for _ in 0..<4 {
+                Thread.sleep(forTimeInterval: 0.6)
+                if let again = ble.query(timeout: 4) { st = again }
+                if st?.state != 1 { break }
+            }
         }
-        if st.state == 0 {
+        guard let state = st else {
+            return .settledPending("已关闭，结算待完成；再次连接后重试")
+        }
+        if state.state == 0 {
             ble.disconnect()
             QizhiStore.clearBleSession(session)
             return .closed(nil)
         }
+        // ④ 采集 → 上传 → 写回
         guard let payload = ble.collect() else {
-            return .pending("设备关阀后消费数据未读取，等待重试")
+            return .settledPending("已关闭，账单稍后核对")
         }
         if payload.count < 42 || payload[0] != 0x80 {
-            return .pending("设备返回数据未通过校验，未上传结算")
+            reportFail(session: session, bleSession: s)
+            return .settledPending("已关闭，设备返回数据未通过校验，账单稍后核对")
         }
         let xfData = BleFrame.toHex(payload).lowercased()
         guard let sig = BleSignBuilder.signUpload(loginCode: session.loginCode, telephone: session.telephone,
                                                   xfData: xfData) else {
-            return .pending("结算签名失败")
+            reportFail(session: session, bleSession: s)
+            return .settledPending("已关闭，结算签名失败，账单稍后核对")
         }
         let upload = QizhiAPI.bleUpload(session, proto: s.proto, random: s.random, xfData: xfData, signature: sig)
-        if !upload.ok && !(upload.code == 206 || upload.code == 209) {
-            if let failSig = BleSignBuilder.signFail(loginCode: session.loginCode, telephone: session.telephone,
-                                                     consumeDate: s.consumeDate) {
-                _ = QizhiAPI.bleFail(session, consumeDate: s.consumeDate, signature: failSig)
-            }
-            return .pending("结算上传未确认（\(upload.code)），保留记录等待核对")
+        let accepted = upload.ok || upload.code == 0 || upload.code == 206 || upload.code == 209
+        if !accepted {
+            // 266：结算未就绪/延迟（短时用水常见），不上报作废
+            if upload.code != 266 { reportFail(session: session, bleSession: s) }
+            let tail = upload.code == 266 ? "已关闭，金额稍后到账（账单有延迟）" : "已关闭，金额稍后到账（账单有延迟，错误码 \(upload.code)）"
+            return .settledPending(tail)
         }
         let clData = (upload.data?["clData"] as? String) ?? ""
         let plain = KlcxkjCrypto.decryptByAes(clData)
-        let backHex: String
+        var backHex = ""
         if let plain = plain {
-            if let dash = plain.firstIndex(of: "-") {
-                backHex = String(plain[plain.index(after: dash)...])
-            } else {
-                backHex = plain
-            }
-        } else {
-            backHex = ""
+            if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
-        guard let back = BleFrame.fromHex(backHex), !back.isEmpty, ble.writeBack(back) else {
-            return .pending("服务端已接收消费数据，设备清理未确认；请重试连接并复核")
-        }
+        let back = BleFrame.fromHex(backHex)
+        var cleared = false
+        if let b = back, !b.isEmpty, ble.writeBack(b) { cleared = true }
         ble.disconnect()
         QizhiStore.clearBleSession(session)
+        if !cleared { return .settledPending("账单已结清，但设备清理未确认，请靠近设备再点一次") }
         return .closed(upload)
     }
 }
@@ -195,6 +274,11 @@ final class QzWatcher {
                         QizhiStore.clearOrder(session)
                         QizhiStore.clearBleSession(session)
                         notify("蓝牙倒计时结束，已关阀并结算")
+                        return
+                    case .settledPending(let m):
+                        QizhiStore.clearOrder(session)
+                        QizhiStore.clearBleSession(session)
+                        notify("蓝牙倒计时结束：\(m)")
                         return
                     case .pending(let m), .failed(let m):
                         notify("倒计时结束：\(m)")

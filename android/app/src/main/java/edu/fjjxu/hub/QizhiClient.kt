@@ -70,6 +70,16 @@ object QizhiClient {
     private fun enc(s:String)=URLEncoder.encode(s,"UTF-8")
     internal fun authFields(s:Session)=linkedMapOf("loginCode" to s.loginCode,"userId" to s.userId,"accountId" to s.accountId,"projectId" to s.projectId,"telephone" to s.telephone,"telPhone" to s.telephone,"phoneSystem" to "android","version" to VERSION)
     private fun auth(s:Session)=authFields(s)
+    // 服务端 2026-12 起对旧蓝牙接口拦截 Android 旧客户端标识（phoneSystem=android / 旧 version），
+    // 改用 iOS 高版本标识（不参与蓝牙签名）。对齐 LinYu v3.2.2 的 bleCompatAuth。
+    private const val BLE_PHONE_SYSTEM="ios"
+    private const val BLE_COMPAT_VERSION="6.5.34"
+    private fun bleAuth(s:Session):Map<String,String>{
+        val m=LinkedHashMap(auth(s))
+        m["phoneSystem"]=BLE_PHONE_SYSTEM
+        m["version"]=BLE_COMPAT_VERSION
+        return m
+    }
 
     private fun request(path:String,method:String,fields:Map<String,String>):JSONObject{
         val query=if(method=="GET"&&fields.isNotEmpty())fields.entries.joinToString("&"){enc(it.key)+"="+enc(it.value)} else ""
@@ -81,7 +91,8 @@ object QizhiClient {
             }
             val stream=if(conn.responseCode in 200..299)conn.inputStream else conn.errorStream
             val body=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:"{}"
-            return JSONObject(body).put("_httpStatus",conn.responseCode)
+            return try{JSONObject(body).put("_httpStatus",conn.responseCode)}
+            catch(_:Exception){JSONObject().put("_httpStatus",conn.responseCode).put("errorMessage","服务端返回非 JSON（HTTP ${conn.responseCode}）："+body.take(120))}
         }finally{conn.disconnect()}
     }
     private fun result(j:JSONObject):ApiResult{
@@ -97,7 +108,8 @@ object QizhiClient {
         val j=request("/user/registerAndLogin","POST",linkedMapOf("telephone" to phone,"smsCode" to code,"type" to "5","phoneSystem" to "android","version" to VERSION))
         val data=j.optJSONObject("data")?:return null to j.optString("errorMessage","登录失败")
         val account=data.optJSONObject("userAccount")?:JSONObject()
-        val session=Session(phone,data.optString("loginCode"),data.optString("userId"),account.optString("accountId"),account.optString("projectId"),account.optString("name"))
+        val rawName=account.optString("name"); val userName=if(rawName=="null") "" else rawName
+        val session=Session(phone,data.optString("loginCode"),data.optString("userId"),account.optString("accountId"),account.optString("projectId"),userName)
         if(!j.optBoolean("success")||session.loginCode.isBlank()||session.userId.isBlank()||session.accountId.isBlank()||session.projectId.isBlank())return null to j.optString("errorMessage","登录响应缺少账户或项目字段，请稍后重试")
         return session to "登录成功"
     }
@@ -132,11 +144,11 @@ object QizhiClient {
         return request(path,"POST",fields)
     }
     fun bleRate(s:Session,deviceId:String,mac:String,macType:String,bigTypeId:String,smallTypeId:String,protocol:String,random:String,xfModel:String,signature:String):Pair<ApiResult,BleRate?>{
-        val f=auth(s)+mapOf("deviceId" to deviceId,"macAddress" to mac,"macType" to macType,"bigTypeId" to bigTypeId,"smallTypeId" to smallTypeId,"protocolType" to protocol,"randomNumber" to random.lowercase(),"xfModel" to xfModel,"signature" to signature)
+        val f=bleAuth(s)+mapOf("deviceId" to deviceId,"macAddress" to mac,"macType" to macType,"bigTypeId" to bigTypeId,"smallTypeId" to smallTypeId,"protocolType" to protocol,"randomNumber" to random.lowercase(),"xfModel" to xfModel,"signature" to signature)
         val j=signedPost("/order/downRate/bluetooth/rateOrder",f);val d=j.optJSONObject("data");return result(j) to d?.let{BleRate(it.optString("downData"),it.optString("consumeDate"),it.optString("orderNo"))}
     }
-    fun bleUpload(s:Session,protocol:String,random:String,xfData:String,signature:String):ApiResult=result(signedPost("/order/upload/bluetooth/data",auth(s)+mapOf("protocolType" to protocol,"randomNumber" to random.lowercase(),"xfData" to xfData.lowercase(),"signature" to signature)))
-    fun bleFail(s:Session,consumeDate:String,signature:String):ApiResult=result(signedPost("/order/upload/bluetooth/fail",auth(s)+mapOf("consumeDate" to consumeDate,"signature" to signature)))
+    fun bleUpload(s:Session,protocol:String,random:String,xfData:String,signature:String):ApiResult=result(signedPost("/order/upload/bluetooth/data",bleAuth(s)+mapOf("protocolType" to protocol,"randomNumber" to random.lowercase(),"xfData" to xfData.lowercase(),"signature" to signature)))
+    fun bleFail(s:Session,consumeDate:String,signature:String):ApiResult=result(signedPost("/order/upload/bluetooth/fail",bleAuth(s)+mapOf("consumeDate" to consumeDate,"signature" to signature)))
     fun authenticateProjectRequest(projectId:String,requestProjectId:String=projectId):Map<String,String>{
         require(projectId.isNotBlank()&&projectId==requestProjectId){"项目账户必须与本次登录上下文一致"}
         return mapOf("Config-Project" to projectId,"Config-Keys" to "module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config")

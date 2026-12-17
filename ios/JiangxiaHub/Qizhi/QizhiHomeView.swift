@@ -8,7 +8,7 @@ struct QzFoundDevice: Identifiable {
     let rssi: Int
 }
 
-private let qzCountdownChoices: [(String, Int)] = [("关闭", 0), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("30分", 30)]
+private let qzCountdownChoices: [(String, Int)] = [("1分", 1), ("2分", 2), ("5分", 5), ("8分", 8), ("10分", 10)]
 
 struct QizhiHomeView: View {
     @EnvironmentObject var store: PlanStore
@@ -33,6 +33,8 @@ struct QizhiHomeView: View {
     @State private var startedAt: Double = 0
     @State private var elapsed: Double = 0
     @State private var timer: Timer?
+    @State private var reconcileTimer: Timer?
+    @State private var expandedFound: String?
 
     private var palette: HubPalette { HubPalette.resolve(theme: store.plan.theme, scheme: scheme) }
 
@@ -48,7 +50,7 @@ struct QizhiHomeView: View {
                     accountCard
                     if !found.isEmpty { foundCard }
                     if !bills.isEmpty { billsCard }
-                    ForEach(devices, id: \.mac) { device in deviceCard(device) }
+                    ForEach(devices.filter { d in !found.contains(where: { $0.id.uuidString == d.peripheralId }) }, id: \.mac) { device in deviceCard(device) }
                 }
 
                 if !status.isEmpty {
@@ -62,7 +64,7 @@ struct QizhiHomeView: View {
         .navigationTitle("趣智校园")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { restoreState() }
-        .onDisappear { timer?.invalidate(); UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear { timer?.invalidate(); reconcileTimer?.invalidate(); UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     // MARK: 登录卡片
@@ -104,9 +106,9 @@ struct QizhiHomeView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session?.userName.isEmpty == false ? session!.userName : "趣智校园账户")
+                    Text(displayName)
                         .font(.system(size: 15, weight: .semibold)).foregroundColor(palette.fg)
-                    Text(phone).font(.system(size: 12)).foregroundColor(palette.secondary)
+                    Text(maskPhone(phone)).font(.system(size: 12)).foregroundColor(palette.secondary)
                 }
                 Spacer()
                 Button("退出") { logout() }
@@ -150,8 +152,9 @@ struct QizhiHomeView: View {
                 }
             }
             HStack(spacing: 12) {
-                Button("读取账单") { refreshBills() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
+                Button("读取历史账单") { refreshBills() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
                 Button("刷新常用") { restoreFavorites() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
+                Button("清空") { clearPage() }.font(.system(size: 13)).foregroundColor(.red).disabled(busy)
             }
         }
         .padding(15)
@@ -161,21 +164,40 @@ struct QizhiHomeView: View {
     }
 
     private var foundCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let sorted = found.sorted { $0.rssi > $1.rssi }
+        return VStack(alignment: .leading, spacing: 6) {
             Text("附近设备").font(.system(size: 14, weight: .semibold)).foregroundColor(palette.fg)
-            ForEach(found.sorted { $0.rssi > $1.rssi }) { f in
-                Button(action: { inspectFound(f) }) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(f.name).font(.system(size: 13, weight: .medium)).foregroundColor(palette.fg)
-                            Text("信号 \(f.rssi) dBm").font(.system(size: 11)).foregroundColor(palette.secondary)
+            ForEach(sorted) { f in
+                if let dev = devices.first(where: { $0.peripheralId == f.id.uuidString }) {
+                    Button(action: { expandedFound = expandedFound == f.id.uuidString ? nil : f.id.uuidString }) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(dev.name).font(.system(size: 13, weight: .semibold)).foregroundColor(palette.fg)
+                                Text("信号 \(f.rssi) dBm").font(.system(size: 11)).foregroundColor(palette.secondary)
+                            }
+                            Spacer()
+                            if dev.favourite { Text("★").font(.system(size: 12)).foregroundColor(palette.accent) }
                         }
-                        Spacer()
-                        Text("查询并添加").font(.system(size: 12)).foregroundColor(palette.accent)
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .buttonStyle(PlainButtonStyle())
+                    if expandedFound == f.id.uuidString {
+                        deviceCard(dev)
+                    }
+                } else {
+                    Button(action: { inspectFound(f) }) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("热水器").font(.system(size: 13, weight: .semibold)).foregroundColor(palette.fg)
+                                Text("信号 \(f.rssi) dBm").font(.system(size: 11)).foregroundColor(palette.secondary)
+                            }
+                            Spacer()
+                            if busy { Text("识别中…").font(.system(size: 12)).foregroundColor(palette.secondary) }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(PlainButtonStyle())
                 }
-                .buttonStyle(PlainButtonStyle())
             }
         }
         .padding(15)
@@ -253,7 +275,8 @@ struct QizhiHomeView: View {
         session = QizhiAPI.savedSession()
         phone = session?.telephone ?? phone
         keepScreen = UserDefaults.standard.bool(forKey: "qz.keepScreen")
-        countdownMinutes = UserDefaults.standard.integer(forKey: "qz.countdown")
+        let savedCountdown = UserDefaults.standard.integer(forKey: "qz.countdown")
+        countdownMinutes = qzCountdownChoices.contains(where: { $0.1 == savedCountdown }) ? savedCountdown : 5
         UIApplication.shared.isIdleTimerDisabled = keepScreen
         if session != nil {
             loadLocalState()
@@ -264,6 +287,9 @@ struct QizhiHomeView: View {
             guard let device = activeDevice, !device.activeOrder.isEmpty, startedAt > 0 else { return }
             elapsed = max(0, Date().timeIntervalSince1970 - startedAt / 1000)
         }
+        reconcilePending()
+        reconcileTimer?.invalidate()
+        reconcileTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in reconcilePending() }
     }
 
     private func monthTitle(_ d: Date) -> String {
@@ -358,8 +384,41 @@ struct QizhiHomeView: View {
                 scanning = false
                 found = list.map { QzFoundDevice(id: $0.id, name: $0.name, rssi: $0.rssi) }
                 status = list.isEmpty ? "扫描结束，未发现趣智校园热水器" : "扫描结束，发现 \(list.count) 台设备"
+                if !found.isEmpty { hydrateFound() }
             }
         }
+    }
+
+    private func hydrateDevice(_ f: QzFoundDevice, session s: QzSession) -> QzWaterDevice? {
+        let ble = QzBLE()
+        let conn = ble.connect(identifier: f.id)
+        if case .failed = conn { ble.disconnect(); return nil }
+        let payload = ble.queryRaw()
+        ble.disconnect()
+        guard let payload = payload else { return nil }
+        // iOS 拿不到广播 MAC：从状态帧里试候选 MAC，命中哪个就用哪个查台账
+        var resolved: QzDeviceInfo?
+        var ledger = ""
+        for cand in QzBleFlow.macCandidates(from: payload) + MacFormat.lookupVariants(f.name) {
+            let (api, info) = QizhiAPI.fullDeviceByMac(s, mac: cand)
+            if api.ok, let info = info, !info.sn.isEmpty { resolved = info; ledger = cand; break }
+        }
+        guard let info = resolved else { return nil }
+        QizhiStore.rememberPeripheral(peripheralId: f.id.uuidString, mac: ledger)
+        let existing = QizhiStore.favorites(s).first { ($0["snCode"] as? String) == info.sn }
+        let order = QizhiAPI.queryUsing(s, sn: info.sn)
+        var device = QzWaterDevice(name: info.name, mac: ledger, sn: info.sn, id: info.id,
+                                   projectId: info.projectId, smallTypeId: info.smallTypeId,
+                                   bigTypeId: info.bigTypeId, isBle: info.isBle ?? true,
+                                   favourite: existing != nil, ledgerMac: ledger,
+                                   peripheralId: f.id.uuidString)
+        if order.apiOk {
+            if order.orderNo.isEmpty || order.isOwner {
+                device.activeOrder = order.isOwner ? order.orderNo : ""
+                device.owner = !order.orderNo.isEmpty && order.isOwner
+            } else { return nil }
+        }
+        return device
     }
 
     private func inspectFound(_ f: QzFoundDevice) {
@@ -367,63 +426,58 @@ struct QizhiHomeView: View {
         busy = true
         status = "正在核验设备与订单状态…"
         DispatchQueue.global(qos: .userInitiated).async {
-            let ble = QzBLE()
-            let conn = ble.connect(identifier: f.id)
-            if case .failed(let reason) = conn {
-                ble.disconnect()
-                DispatchQueue.main.async { busy = false; status = "连接失败：\(reason)" }
-                return
-            }
-            let payload = ble.queryRaw()
-            ble.disconnect()
-            guard let payload = payload else {
-                DispatchQueue.main.async { busy = false; status = "未能读取设备状态" }
-                return
-            }
-            // iOS 拿不到广播 MAC：从状态帧里试候选 MAC，命中哪个就用哪个查台账
-            var resolved: QzDeviceInfo?
-            var ledger = ""
-            for cand in QzBleFlow.macCandidates(from: payload) + MacFormat.lookupVariants(f.name) {
-                let (api, info) = QizhiAPI.fullDeviceByMac(s, mac: cand)
-                if api.ok, let info = info, !info.sn.isEmpty {
-                    resolved = info
-                    ledger = cand
-                    break
-                }
-            }
-            guard let info = resolved else {
-                DispatchQueue.main.async { busy = false; status = "未能核验设备信息/订单状态，暂不加入可控设备" }
-                return
-            }
-            QizhiStore.rememberPeripheral(peripheralId: f.id.uuidString, mac: ledger)
-            let existing = QizhiStore.favorites(s).first { ($0["snCode"] as? String) == info.sn }
-            let order = QizhiAPI.queryUsing(s, sn: info.sn)
-            var device = QzWaterDevice(name: info.name, mac: ledger, sn: info.sn, id: info.id,
-                                       projectId: info.projectId, smallTypeId: info.smallTypeId,
-                                       bigTypeId: info.bigTypeId, isBle: info.isBle ?? true,
-                                       favourite: existing != nil, ledgerMac: ledger,
-                                       peripheralId: f.id.uuidString)
-            if order.apiOk {
-                if order.orderNo.isEmpty || order.isOwner {
-                    device.activeOrder = order.isOwner ? order.orderNo : ""
-                    device.owner = !order.orderNo.isEmpty && order.isOwner
-                } else {
-                    DispatchQueue.main.async { busy = false; status = "设备正由其他账户使用" }
-                    return
-                }
-            }
-            let orderActive = device.activeOrder
+            let device = hydrateDevice(f, session: s)
             DispatchQueue.main.async {
                 busy = false
-                setDevice(device)
-                if !orderActive.isEmpty {
-                    registerActiveOrder(device, order: orderActive, at: Date().timeIntervalSince1970 * 1000, ble: QizhiStore.bleSession(s))
+                guard let device = device else {
+                    status = "未能核验设备信息/订单状态，暂不加入可控设备"
+                    return
+                }
+                if !devices.contains(where: { $0.mac == device.mac }) { devices.append(device) }
+                expandedFound = f.id.uuidString
+                if !device.activeOrder.isEmpty {
+                    if let idx = devices.firstIndex(where: { $0.mac == device.mac }) { devices[idx] = device }
+                    registerActiveOrder(device, order: device.activeOrder, at: Date().timeIntervalSince1970 * 1000, ble: QizhiStore.bleSession(s))
                     status = "已恢复本人进行中的订单"
                 } else {
                     status = "设备已验证空闲，可以开始使用"
                 }
             }
         }
+    }
+
+    /// 扫描结束后自动识别附近设备，让列表直接显示设备名称
+    private func hydrateFound() {
+        guard let s = session else { return }
+        let list = found
+        let known = Set(devices.compactMap { $0.peripheralId.isEmpty ? nil : $0.peripheralId })
+        DispatchQueue.global(qos: .userInitiated).async {
+            for f in list {
+                if known.contains(f.id.uuidString) { continue }
+                if let device = hydrateDevice(f, session: s) {
+                    DispatchQueue.main.async {
+                        if !devices.contains(where: { $0.mac == device.mac }) { devices.append(device) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 清空页面信息流：账单、附近设备、已查询但未收藏的设备；星标设备与进行中的订单保留
+    private func clearPage() {
+        found = []
+        bills = []
+        expandedFound = nil
+        devices.removeAll { !$0.favourite && $0.activeOrder.isEmpty }
+        if let active = devices.first(where: { !$0.activeOrder.isEmpty && $0.owner }) {
+            activeDevice = active
+        } else {
+            activeDevice = nil
+            startedAt = 0
+            elapsed = 0
+        }
+        wallet = ""
+        status = ""
     }
 
     private func setDevice(_ d: QzWaterDevice) {
@@ -616,6 +670,7 @@ struct QizhiHomeView: View {
     private func stopUsage(_ device: QzWaterDevice) {
         guard let s = session else { return }
         busy = true
+        let startSnapshot = startedAt
         DispatchQueue.global(qos: .userInitiated).async {
             if let ble = QizhiStore.bleSession(s), ble.sn == device.sn {
                 let res = QzBleFlow.close(session: s, bleSession: ble)
@@ -626,6 +681,10 @@ struct QizhiHomeView: View {
                         clearActiveOrder(device)
                         let money = (api?.data?["upMoney"] as? String) ?? ""
                         status = "蓝牙用水已结束并完成结算" + (money.isEmpty ? "" : " · 消费 ¥\(money)")
+                    case .settledPending(let m):
+                        registerPending(orderNo: ble.orderNo, device: device, startedAtMs: startSnapshot)
+                        clearActiveOrder(device)
+                        status = m
                     case .pending(let m), .failed(let m):
                         status = m
                     }
@@ -655,11 +714,14 @@ struct QizhiHomeView: View {
                         let result = QizhiAPI.consumeResult(s, sn: device.sn, order: device.activeOrder)
                         DispatchQueue.main.async {
                             busy = false
-                            clearActiveOrder(device)
-                            if let n = result.data?["consumeMoney"] as? NSNumber {
-                                status = String(format: "关水已确认，消费 ¥%.3f", n.doubleValue / 1000.0)
+                            let raw = (result.data?["consumeMoney"] as? NSNumber)?.doubleValue ?? -1
+                            if raw > 0 {
+                                clearActiveOrder(device)
+                                status = String(format: "关水已确认，消费 ¥%.3f", raw / 1000.0)
                             } else {
-                                status = "关水已确认，结算金额稍后更新"
+                                registerPending(orderNo: device.activeOrder, device: device, startedAtMs: startSnapshot)
+                                clearActiveOrder(device)
+                                status = "关水已确认，金额稍后到账（账单有延迟）"
                             }
                         }
                         return
@@ -671,6 +733,61 @@ struct QizhiHomeView: View {
                 }
                 if attempt == 6 {
                     DispatchQueue.main.async { busy = false; status = "设备仍未确认空闲；保留订单状态，请稍后重试" }
+                }
+            }
+        }
+    }
+
+    private var displayName: String {
+        if let name = session?.userName, !name.isEmpty, name != "null" { return name }
+        return "江夏学子"
+    }
+
+    private func maskPhone(_ p: String) -> String {
+        guard p.count >= 7 else { return p }
+        return p.prefix(3) + "****" + p.suffix(4)
+    }
+
+    private func registerPending(orderNo: String, device: QzWaterDevice, startedAtMs: Double) {
+        guard let s = session, !orderNo.isEmpty else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        let elapsed = startedAtMs > 0 ? Int(max(0, (now - startedAtMs) / 1000)) : 0
+        QizhiStore.addPendingSettlement(s, QzPendingSettlement(orderNo: orderNo, sn: device.sn, deviceName: device.name,
+                                                               startedAt: startedAtMs, createdAt: now, elapsedSec: elapsed))
+    }
+
+    private func reconcilePending() {
+        guard let s = session else { return }
+        let list = QizhiStore.pendingSettlements(s)
+        if list.isEmpty { return }
+        DispatchQueue.global(qos: .utility).async {
+            var resolved: (String, Double)?
+            for item in list {
+                let age = Date().timeIntervalSince1970 * 1000 - item.createdAt
+                if age > 7 * 24 * 3600 * 1000 { QizhiStore.removePendingSettlement(s, orderNo: item.orderNo); continue }
+                var amount: Double?
+                let res = QizhiAPI.consumeResult(s, sn: item.sn, order: item.orderNo)
+                let raw = (res.data?["consumeMoney"] as? NSNumber)?.doubleValue ?? -1
+                if raw > 0 { amount = raw / 1000.0 }
+                if amount == nil {
+                    let date = Date(timeIntervalSince1970: item.createdAt / 1000)
+                    let c = HubDate.cal.dateComponents([.year, .month], from: date)
+                    let month = String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+                    let (_, bills) = QizhiAPI.monthBills(s, month: month)
+                    let bill = bills.first { $0.orderId == item.orderNo }
+                    if let bill = bill, let m = Double(bill.money), m > 0 { amount = m }
+                    else if bill != nil && age > 6 * 3600 * 1000 { amount = 0 }
+                    else if bill == nil && raw == 0 && age > 10 * 60 * 1000 { amount = 0 }
+                    else if bill == nil && raw < 0 && age > 24 * 3600 * 1000 { amount = 0 }
+                }
+                if let amount = amount {
+                    QizhiStore.removePendingSettlement(s, orderNo: item.orderNo)
+                    resolved = (item.deviceName, amount)
+                }
+            }
+            if let r = resolved {
+                DispatchQueue.main.async {
+                    status = r.1 > 0 ? String(format: "上一笔用水已结算：%@ 消费 ¥%.3f", r.0, r.1) : "上一笔用水已结束，无消费"
                 }
             }
         }

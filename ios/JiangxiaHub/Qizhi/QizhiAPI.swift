@@ -121,6 +121,15 @@ enum QizhiAPI {
          ("phoneSystem", "ios"), ("version", version)]
     }
 
+    /// 蓝牙三个接口：服务端 2026-12 起要求 iOS 高版本标识（不参与签名），对齐 LinYu v3.2.2
+    static let bleVersion = "6.5.34"
+    static func bleAuthFields(_ s: QzSession) -> [(String, String)] {
+        authFields(s).map { key, value in
+            if key == "version" { return (key, bleVersion) }
+            return (key, value)
+        }
+    }
+
     static func accountOwner(_ s: QzSession) -> String {
         "\(s.userId):\(s.projectId):\(s.accountId)"
     }
@@ -286,7 +295,7 @@ enum QizhiAPI {
     static func bleRate(_ s: QzSession, deviceId: String, mac: String, macType: String,
                         bigTypeId: String, smallTypeId: String, proto: String, random: String,
                         xfModel: String, signature: String) -> (QzApiResult, QzBleRate?) {
-        let fields = authFields(s) + [
+        let fields = bleAuthFields(s) + [
             ("deviceId", deviceId), ("macAddress", mac), ("macType", macType),
             ("bigTypeId", bigTypeId), ("smallTypeId", smallTypeId), ("protocolType", proto),
             ("randomNumber", random.lowercased()), ("xfModel", xfModel), ("signature", signature)
@@ -303,13 +312,13 @@ enum QizhiAPI {
 
     static func bleUpload(_ s: QzSession, proto: String, random: String, xfData: String, signature: String) -> QzApiResult {
         parseResult(request(path: "/order/upload/bluetooth/data", method: "POST",
-                            fields: authFields(s) + [("protocolType", proto), ("randomNumber", random.lowercased()),
-                                                     ("xfData", xfData.lowercased()), ("signature", signature)]))
+                            fields: bleAuthFields(s) + [("protocolType", proto), ("randomNumber", random.lowercased()),
+                                                        ("xfData", xfData.lowercased()), ("signature", signature)]))
     }
 
     static func bleFail(_ s: QzSession, consumeDate: String, signature: String) -> QzApiResult {
         parseResult(request(path: "/order/upload/bluetooth/fail", method: "POST",
-                            fields: authFields(s) + [("consumeDate", consumeDate), ("signature", signature)]))
+                            fields: bleAuthFields(s) + [("consumeDate", consumeDate), ("signature", signature)]))
     }
 
     static func monthBills(_ s: QzSession, month: String) -> (QzApiResult, [QzBill]) {

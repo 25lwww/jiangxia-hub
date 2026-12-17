@@ -50,6 +50,10 @@ class QizhiWatchService:Service(){
                             QizhiStore.clearOrder(this,s);QizhiStore.clearBleSession(this,s)
                             postFinished("蓝牙倒计时结束，已关阀并结算");stopSelf();return
                         }
+                        is QizhiBleController.CloseResult.SettledPending->{
+                            QizhiStore.clearOrder(this,s);QizhiStore.clearBleSession(this,s)
+                            postFinished("蓝牙倒计时结束，${res.message}");stopSelf();return
+                        }
                         is QizhiBleController.CloseResult.Pending->updateNotification("倒计时结束：${res.message}")
                         is QizhiBleController.CloseResult.Failed->updateNotification("倒计时结束：${res.message}")
                     }

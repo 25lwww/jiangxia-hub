@@ -201,3 +201,50 @@ enum QizhiStore {
         return map.first(where: { $0.value == mac })?.key
     }
 }
+
+struct QzPendingSettlement: Codable {
+    let orderNo: String
+    let sn: String
+    let deviceName: String
+    let startedAt: Double
+    let createdAt: Double
+    let elapsedSec: Int
+}
+
+extension QizhiStore {
+    private static func pendingKey(_ s: QzSession) -> String {
+        "qz.pending.\(s.userId):\(s.projectId):\(s.accountId)"
+    }
+
+    static func pendingSettlements(_ s: QzSession) -> [QzPendingSettlement] {
+        guard let data = UserDefaults.standard.data(forKey: pendingKey(s)),
+              let list = try? JSONDecoder().decode([QzPendingSettlement].self, from: data) else { return [] }
+        return list
+    }
+
+    static func addPendingSettlement(_ s: QzSession, _ item: QzPendingSettlement) {
+        var list = pendingSettlements(s).filter { $0.orderNo != item.orderNo }
+        list.append(item)
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: pendingKey(s)) }
+    }
+
+    static func removePendingSettlement(_ s: QzSession, orderNo: String) {
+        let list = pendingSettlements(s).filter { $0.orderNo != orderNo }
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: pendingKey(s)) }
+    }
+
+    /// 覆盖写入收藏列表（备份导入用）
+    static func replaceFavorites(_ s: QzSession, _ items: [[String: Any]]) {
+        saveFavorites(s, items)
+    }
+
+    /// 合并收藏（按 snCode 去重）
+    static func mergeFavorites(_ s: QzSession, _ incoming: [[String: Any]]) {
+        var items = favorites(s)
+        for o in incoming {
+            let sn = (o["snCode"] as? String) ?? ""
+            if !items.contains(where: { ($0["snCode"] as? String) == sn }) { items.append(o) }
+        }
+        saveFavorites(s, items)
+    }
+}

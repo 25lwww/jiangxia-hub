@@ -24,7 +24,7 @@ enum HitokotoClient {
     }
 }
 
-let hubAllServices = ["趣智校园", "快递取件", "乐校通", "宿舍购电", "故障报修", "教务系统", "网上办事大厅", "学校官网"]
+let hubAllServices = ["趣智校园", "快递取件", "乐校通", "宿舍购电", "故障报修", "教务系统", "网上办事大厅", "第二课堂", "必备指南", "学生缴费", "学校官网"]
 
 struct QuickServiceEditorView: View {
     let current: [String]
@@ -235,7 +235,7 @@ struct HomeView: View {
     private func serviceGrid(services: [String], palette: HubPalette) -> some View {
         let columns = [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)]
         return LazyVGrid(columns: columns, spacing: 9) {
-            ForEach(Array(services.prefix(6).enumerated()), id: \.offset) { _, service in
+            ForEach(Array(services.enumerated()), id: \.offset) { _, service in
                 Button(action: { router.open(service) }) {
                     VStack(spacing: 8) {
                         Spacer(minLength: 0)
