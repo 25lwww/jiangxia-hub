@@ -189,7 +189,7 @@ struct BackupPanel: View {
             Text("备份与恢复")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(palette.fg)
-            Text("备份为加密 JSON 文件，与 Android 版兼容；导入时需要输入导出时的密码。")
+            Text("备份为加密 JSON 文件，与 Android 版兼容；导入时需要输入导出时的密码。\n更新新版本前请做好备份，警防数据丢失。")
                 .font(.system(size: 12))
                 .foregroundColor(palette.secondary)
             HStack(spacing: 8) {

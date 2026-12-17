@@ -2,11 +2,14 @@ package edu.fjjxu.hub
 
 import android.Manifest
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.app.AlarmManager
 import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.os.Build
@@ -49,6 +52,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -92,8 +97,7 @@ class MainActivity:ComponentActivity(){
  private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
   if(Build.VERSION.SDK_INT>=33)permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-  val nm=getSystemService(NotificationManager::class.java)
-  nm.createNotificationChannel(NotificationChannel("classes","课程提醒",NotificationManager.IMPORTANCE_DEFAULT))
+  ensureChannels(this)
   setContent { HubApp(this) }
  }
  override fun onResume(){super.onResume();Thread({reschedule(this);refreshWidgets(this)},"hub-widget-refresh").start()}
@@ -502,12 +506,12 @@ class MainActivity:ComponentActivity(){
 @Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(WeiyanUpdate)->Unit){
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("我的",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
-  Surface(shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简，便利省心",fontSize=12.sp,color=secondary)};SponsorButton(fg)}}
+  Surface(shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简 ·便利省心 · 一切为了大学生",fontSize=12.sp,color=secondary)};SponsorButton(fg)}}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it))}
+   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it)ensureNotificationPermission(activity)}
     SettingSwitch("强提醒（精确闹钟）",plan.strong,fg){enabled->update(plan.copy(strong=enabled));if(enabled&&Build.VERSION.SDK_INT>=31){val am=activity.getSystemService(AlarmManager::class.java);if(!am.canScheduleExactAlarms())activity.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${activity.packageName}")))}}
    SettingSwitch("上课提醒",plan.start,fg){update(plan.copy(start=it))};SettingSwitch("下课提醒",plan.end,fg){update(plan.copy(end=it))}
-   SettingSwitch("前晚汇总",plan.summary,fg){update(plan.copy(summary=it))}
+   SettingSwitch("前晚汇总",plan.summary,fg){update(plan.copy(summary=it));if(it)ensureNotificationPermission(activity)}
    Row(verticalAlignment=Alignment.CenterVertically){
     Text("汇总时间",Modifier.weight(1f),fontSize=13.sp,color=fg)
     val hp=plan.summaryTime.split(":");val hh=hp.getOrNull(0)?.toIntOrNull()?:21;val mm=hp.getOrNull(1)?.toIntOrNull()?:0
@@ -518,7 +522,8 @@ class MainActivity:ComponentActivity(){
     Row(verticalAlignment=Alignment.CenterVertically){Text("提前",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf(5,10,15,30).forEach{FilterChip(plan.minutes==it,{update(plan.copy(minutes=it))},label={Text("${it}分",maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
     Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("响铃","振动","静音").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i))},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
   }}
-  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}}}
+  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
+   OutlinedButton(onClick={requestPinWidget(activity)},modifier=Modifier.padding(top=6.dp)){Text("添加桌面小组件",fontSize=13.sp)}}}
   Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));AboutSection(activity,fg,secondary,surface,onUpdateFound)
@@ -642,4 +647,22 @@ private fun installDownloadedUpdate(activity:Activity):Boolean{
  val uri=FileProvider.getUriForFile(activity,"${activity.packageName}.files",file)
  val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
  return runCatching{activity.startActivity(intent);true}.getOrDefault(false)
+}
+
+internal fun ensureNotificationPermission(activity:Activity){
+ if(Build.VERSION.SDK_INT<33)return
+ if(ContextCompat.checkSelfPermission(activity,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+  runCatching{ActivityCompat.requestPermissions(activity,arrayOf(Manifest.permission.POST_NOTIFICATIONS),1001)}
+ }
+}
+
+/** 一键唤起系统「添加小组件」界面（Android 8+ 支持 requestPinAppWidget）。 */
+internal fun requestPinWidget(activity:Activity){
+ if(Build.VERSION.SDK_INT<26){Toast.makeText(activity,"请长按桌面空白处手动添加小组件",Toast.LENGTH_LONG).show();return}
+ val mgr=AppWidgetManager.getInstance(activity)
+ val provider=ComponentName(activity,DayWidget::class.java)
+ if(mgr.isRequestPinAppWidgetSupported){
+  val ok=runCatching{mgr.requestPinAppWidget(provider,null,null)}.getOrDefault(false)
+  if(!ok)Toast.makeText(activity,"无法唤起添加小组件，请长按桌面空白处手动添加",Toast.LENGTH_LONG).show()
+ }else Toast.makeText(activity,"当前桌面不支持一键添加，请长按桌面空白处手动添加",Toast.LENGTH_LONG).show()
 }

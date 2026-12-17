@@ -67,7 +67,7 @@ struct MeView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("课表概况").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
                         Text("\(term.title) · \(term.count) 周").font(.system(size: 13)).foregroundColor(palette.secondary)
-                        Text("化繁为简，便利省心").font(.system(size: 12)).foregroundColor(palette.secondary)
+                        Text("化繁为简 ·便利省心 · 一切为了大学生").font(.system(size: 12)).foregroundColor(palette.secondary)
                     }
                     Spacer()
                     Button("赞助") { showSponsor = true }

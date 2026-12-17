@@ -1,6 +1,8 @@
 package edu.fjjxu.hub
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -40,7 +42,7 @@ fun SponsorButton(fg: Color) {
     }
     imageRes?.let { res ->
         Dialog(onDismissRequest = { imageRes = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(24.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { imageRes = null }, contentAlignment = Alignment.Center) {
                 Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                     Image(
                         painter = painterResource(res),

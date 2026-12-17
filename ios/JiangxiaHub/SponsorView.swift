@@ -41,6 +41,8 @@ struct SponsorView: View {
         )) {
             ZStack {
                 Color.black.ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { imageName = nil }
                 if let name = imageName, let ui = UIImage(named: name) {
                     Image(uiImage: ui)
                         .resizable()
@@ -49,9 +51,10 @@ struct SponsorView: View {
                         .background(Color.white)
                         .cornerRadius(16)
                         .padding(24)
+                        .contentShape(Rectangle())
+                        .onTapGesture { imageName = nil }
                 }
             }
-            .onTapGesture { imageName = nil }
         }
     }
 }

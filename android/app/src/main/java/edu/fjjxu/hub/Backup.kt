@@ -229,7 +229,7 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
     Surface(shape = RoundedCornerShape(21.dp), color = surface) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Text("备份与恢复", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = fg)
-            Text("备份为加密 JSON 文件，与 iOS 版兼容；导入时需要输入导出时的密码。", fontSize = 12.sp, color = secondary)
+            Text("备份为加密 JSON 文件，与 iOS 版兼容；导入时需要输入导出时的密码。\n更新新版本前请做好备份，警防数据丢失。", fontSize = 12.sp, color = secondary)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { showParts = true }, modifier = Modifier.weight(1f)) { Text("导出") }
                 OutlinedButton(onClick = { open.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("导入") }
