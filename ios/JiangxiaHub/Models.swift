@@ -73,6 +73,16 @@ enum HubDate {
         return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q
     }
 
+    static func monthStart(_ d: Date) -> Date {
+        var comps = cal.dateComponents([.year, .month], from: d)
+        comps.day = 1
+        return cal.date(from: comps) ?? d
+    }
+
+    static func daysInMonth(_ d: Date) -> Int {
+        cal.range(of: .day, in: .month, for: d)?.count ?? 30
+    }
+
     /// 当天某一时刻（相对当天 0 点的分钟数）
     static func at(_ d: Date, minutes: Int) -> Date {
         cal.startOfDay(for: d).addingTimeInterval(TimeInterval(minutes * 60))

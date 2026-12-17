@@ -1,0 +1,439 @@
+import SwiftUI
+
+// MARK: - 重叠课程聚合
+
+struct CourseBlock: Identifiable {
+    let lessons: [(lesson: Lesson, current: Bool)]
+
+    var first: Int { lessons.map { $0.lesson.first }.min() ?? 1 }
+    var last: Int { lessons.map { $0.lesson.last }.max() ?? 1 }
+    var id: String { lessons.map { $0.lesson.id }.joined(separator: "+") }
+
+    var primary: (lesson: Lesson, current: Bool) {
+        lessons.sorted { a, b in
+            if a.current != b.current { return a.current && !b.current }
+            return a.lesson.first < b.lesson.first
+        }.first ?? lessons[0]
+    }
+}
+
+func buildBlocks(_ entries: [(lesson: Lesson, current: Bool)]) -> [CourseBlock] {
+    let sorted = entries.sorted { a, b in
+        if a.lesson.first != b.lesson.first { return a.lesson.first < b.lesson.first }
+        return a.lesson.last > b.lesson.last
+    }
+    var groups: [[(lesson: Lesson, current: Bool)]] = []
+    for entry in sorted {
+        if let lastGroup = groups.last, let maxLast = lastGroup.map({ $0.lesson.last }).max(), entry.lesson.first <= maxLast {
+            groups[groups.count - 1].append(entry)
+        } else {
+            groups.append([entry])
+        }
+    }
+    return groups.map { CourseBlock(lessons: $0) }
+}
+
+// MARK: - 课表页
+
+struct ScheduleView: View {
+    @EnvironmentObject var store: PlanStore
+    @EnvironmentObject var router: HubRouter
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var date: Date = HubDate.today
+    @State private var editorLesson: Lesson?
+    @State private var editorIsNew = false
+    @State private var showTermStart = false
+    @State private var overlapBlock: CourseBlock?
+    @State private var previewLesson: Lesson?
+
+    private let rowHeight: CGFloat = 64
+
+    var body: some View {
+        let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
+        let plan = store.plan
+        let term = plan.currentTerm(date)
+        let week = min(max(term.week(date), 1), term.count)
+        let monday = HubDate.add(term.firstMonday, days: (week - 1) * 7)
+
+        ScrollView {
+            VStack(spacing: 0) {
+                header(plan: plan, term: term, week: week, palette: palette)
+                weekdayBar(monday: monday, palette: palette)
+                if !hasThisWeek(term: term, monday: monday) && !term.lessons.isEmpty {
+                    Text("当前周没有课程，点击左上角「第\(week)周」设置开学日期；也可在「我的 → 偏好设置」开启显示非本周课程")
+                        .font(.system(size: 11))
+                        .foregroundColor(palette.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                }
+                grid(term: term, monday: monday, plan: plan, palette: palette)
+            }
+        }
+        .background(palette.bg.ignoresSafeArea())
+        .navigationBarTitle("课表", displayMode: .inline)
+        .sheet(item: $editorLesson) { lesson in
+            CourseEditorView(lesson: lesson, isNew: editorIsNew, termTitle: term.title, palette: palette,
+                             onSave: { saved in
+                                 saveLesson(saved)
+                                 editorLesson = nil
+                             },
+                             onDelete: {
+                                 deleteLesson(lesson)
+                                 editorLesson = nil
+                             },
+                             onClose: { editorLesson = nil })
+        }
+        .sheet(isPresented: $showTermStart) {
+            ZStack {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                TermStartDialogView(term: term, palette: palette, onApply: { newStart in
+                    store.update { p in
+                        if let idx = p.terms.firstIndex(where: { $0.title == term.title }) {
+                            p.terms[idx].start = HubDate.string(newStart)
+                        }
+                    }
+                    showTermStart = false
+                    date = HubDate.today
+                }, onDismiss: { showTermStart = false })
+            }
+        }
+        .sheet(item: $overlapBlock) { block in
+            OverlapListView(block: block, palette: palette,
+                            onEdit: { lesson in
+                                overlapBlock = nil
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    editorIsNew = false
+                                    editorLesson = lesson
+                                }
+                            },
+                            onClose: { overlapBlock = nil })
+        }
+        .sheet(item: $previewLesson) { lesson in
+            ZStack {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                CoursePreviewCard(lesson: lesson, palette: palette) { previewLesson = nil }
+            }
+        }
+        .onAppear { normalizeDate() }
+    }
+
+    // MARK: 头部
+
+    private func header(plan: Plan, term: Term, week: Int, palette: HubPalette) -> some View {
+        HStack(spacing: 0) {
+            Button(action: { showTermStart = true }) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("第\(week)周  ▾")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundColor(palette.fg)
+                    Text(term.title)
+                        .font(.system(size: 14))
+                        .foregroundColor(palette.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(PlainButtonStyle())
+            Button(action: { date = HubDate.add(date, days: -7); normalizeDate() }) {
+                Image(systemName: "chevron.left").foregroundColor(palette.fg)
+            }
+            .padding(.horizontal, 6)
+            Button(action: { date = HubDate.add(date, days: 7); normalizeDate() }) {
+                Image(systemName: "chevron.right").foregroundColor(palette.fg)
+            }
+            .padding(.horizontal, 6)
+            Button(action: { router.sheet = .jwxtLogin }) {
+                Image(systemName: "calendar").foregroundColor(palette.fg)
+            }
+            .padding(.horizontal, 6)
+            Button(action: {
+                editorIsNew = true
+                editorLesson = Lesson(day: HubDate.weekday(date))
+            }) {
+                Image(systemName: "plus").foregroundColor(palette.fg)
+            }
+            .padding(.horizontal, 6)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 62)
+    }
+
+    private func weekdayBar(monday: Date, palette: HubPalette) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    Text("\(HubDate.cal.component(.month, from: monday))")
+                        .font(.system(size: 11))
+                        .foregroundColor(palette.secondary)
+                    Text("月")
+                        .font(.system(size: 11))
+                        .foregroundColor(palette.secondary)
+                }
+                .frame(width: 40)
+                ForEach(0..<7, id: \.self) { n in
+                    let d = HubDate.add(monday, days: n)
+                    let selected = HubDate.string(d) == HubDate.string(date)
+                    Button(action: { date = d }) {
+                        VStack(spacing: 3) {
+                            Text(HubTimes.weekNames[n])
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(palette.fg)
+                            Text("\(HubDate.cal.component(.day, from: d))")
+                                .font(.system(size: 14))
+                                .foregroundColor(selected ? .white : palette.secondary)
+                                .frame(width: 35, height: 30)
+                                .background(selected ? palette.accent : Color.clear)
+                                .cornerRadius(8)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+            }
+            .frame(height: 58)
+            .padding(.horizontal, 5)
+            Rectangle().fill(palette.line).frame(height: 0.7)
+        }
+    }
+
+    // MARK: 网格
+
+    private func grid(term: Term, monday: Date, plan: Plan, palette: HubPalette) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                ForEach(0..<13, id: \.self) { i in
+                    VStack(spacing: 1) {
+                        Text("\(i + 1)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(palette.fg)
+                        Text(HubTimes.start(i + 1))
+                            .font(.system(size: 9))
+                            .foregroundColor(palette.secondary)
+                        Text(HubTimes.end(i + 1))
+                            .font(.system(size: 9))
+                            .foregroundColor(palette.secondary)
+                    }
+                    .frame(height: rowHeight)
+                }
+            }
+            .frame(width: 40)
+
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(0..<7, id: \.self) { dayIndex in
+                    let d = HubDate.add(monday, days: dayIndex)
+                    let rawEntries: [(lesson: Lesson, current: Bool)] = plan.showOtherWeeks
+                        ? term.onWithStatus(d)
+                        : term.on(d).map { (lesson: $0, current: true) }
+                    let blocks = buildBlocks(rawEntries)
+                    ZStack(alignment: .topLeading) {
+                        VStack(spacing: 0) {
+                            ForEach(0..<13, id: \.self) { _ in
+                                Rectangle().fill(palette.line).frame(height: 0.7)
+                                Spacer().frame(height: rowHeight - 0.7)
+                            }
+                        }
+                        ForEach(blocks) { block in
+                            blockView(block: block, plan: plan, palette: palette)
+                                .padding(.horizontal, 1.5)
+                                .frame(height: CGFloat(block.last - block.first + 1) * rowHeight - 4)
+                                .offset(y: CGFloat(block.first - 1) * rowHeight + 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: rowHeight * 13, alignment: .topLeading)
+                }
+            }
+        }
+        .padding(.horizontal, 3)
+        .padding(.bottom, 24)
+    }
+
+    private func blockView(block: CourseBlock, plan: Plan, palette: HubPalette) -> some View {
+        let primary = block.primary
+        let lesson = primary.lesson
+        let inWeek = primary.current
+        let colors = courseColor(lesson.color)
+        let overlap = block.lessons.count > 1
+        let cardBg = inWeek ? colors.bg : Color(hex: 0xE0E0E0)
+        let border = inWeek ? colors.fg : Color(hex: 0xB0B0B0)
+        let titleColor = inWeek ? Color(hex: 0x263142) : Color(hex: 0x6F6F6F)
+        let subColor = inWeek ? Color(hex: 0x4F5B6B) : Color(hex: 0x8A8A8A)
+
+        return ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Rectangle().fill(border).frame(height: 4)
+                VStack(spacing: 1) {
+                    Text(inWeek ? lesson.name : lesson.name + "（非本周）")
+                        .font(.system(size: plan.full ? 9 : 10, weight: .bold))
+                        .foregroundColor(titleColor)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(plan.full ? (block.last > block.first ? 3 : 2) : 5)
+                    if plan.full {
+                        if !lesson.teacher.isEmpty {
+                            Text("师 \(lesson.teacher)").font(.system(size: 7, weight: .medium)).foregroundColor(subColor).lineLimit(1)
+                        }
+                        if !lesson.room.isEmpty {
+                            Text(lesson.room).font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
+                        }
+                        Text("\(lesson.weeks)周").font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
+                        Text("\(block.first)-\(block.last)节").font(.system(size: 7, weight: .semibold)).foregroundColor(subColor)
+                        if block.last > block.first && !lesson.note.isEmpty {
+                            Text(lesson.note).font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
+                        }
+                    } else {
+                        if !lesson.room.isEmpty {
+                            Text(lesson.room).font(.system(size: 8, weight: .medium)).foregroundColor(subColor).multilineTextAlignment(.center).lineLimit(2)
+                        }
+                        if block.last - block.first >= 1 {
+                            Text("\(block.first)-\(block.last)").font(.system(size: 8, weight: .semibold)).foregroundColor(subColor)
+                        }
+                    }
+                }
+                .padding(.horizontal, 2)
+                .padding(.vertical, 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(cardBg)
+            .cornerRadius(7)
+
+            if overlap {
+                Text("\(block.lessons.count)")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 16, height: 16)
+                    .background(Color(hex: 0xB24F5F))
+                    .clipShape(Circle())
+                    .padding(3)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .opacity(inWeek ? 1 : 0.65)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if overlap { overlapBlock = block } else { previewLesson = lesson }
+        }
+        .onLongPressGesture {
+            if overlap { overlapBlock = block } else { skipLesson(lesson) }
+        }
+    }
+
+    // MARK: 数据操作
+
+    private func normalizeDate() {
+        let term = store.plan.currentTerm(date)
+        let week = term.week(date)
+        if week < 1 || week > term.count {
+            date = HubDate.today
+        }
+    }
+
+    private func hasThisWeek(term: Term, monday: Date) -> Bool {
+        (0..<7).contains { term.on(HubDate.add(monday, days: $0)).isEmpty == false }
+    }
+
+    private func saveLesson(_ lesson: Lesson) {
+        let termTitle = store.plan.currentTerm(date).title
+        store.update { p in
+            guard let idx = p.terms.firstIndex(where: { $0.title == termTitle }) else { return }
+            if let existing = p.terms[idx].lessons.firstIndex(where: { $0.id == lesson.id }) {
+                p.terms[idx].lessons[existing] = lesson
+            } else {
+                p.terms[idx].lessons.append(lesson)
+            }
+        }
+    }
+
+    private func deleteLesson(_ lesson: Lesson) {
+        let termTitle = store.plan.currentTerm(date).title
+        store.update { p in
+            guard let idx = p.terms.firstIndex(where: { $0.title == termTitle }) else { return }
+            p.terms[idx].lessons.removeAll { $0.id == lesson.id }
+        }
+    }
+
+    private func skipLesson(_ lesson: Lesson) {
+        let termTitle = store.plan.currentTerm(date).title
+        let dayText = HubDate.string(date)
+        store.update { p in
+            guard let idx = p.terms.firstIndex(where: { $0.title == termTitle }) else { return }
+            guard let lidx = p.terms[idx].lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
+            if !p.terms[idx].lessons[lidx].skip.contains(dayText) {
+                p.terms[idx].lessons[lidx].skip.append(dayText)
+            }
+        }
+        router.showToast("已停课：\(lesson.name)")
+    }
+}
+
+// MARK: - 重叠课程列表 & 课程预览
+
+struct OverlapListView: View {
+    let block: CourseBlock
+    let palette: HubPalette
+    let onEdit: (Lesson) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationView {
+            List(block.lessons.indices, id: \.self) { i in
+                let l = block.lessons[i].lesson
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(l.name).font(.system(size: 14, weight: .semibold)).foregroundColor(palette.fg)
+                        Text("第\(l.first)-\(l.last)节 · \(l.weeks)周\(l.room.isEmpty ? "" : " · \(l.room)")")
+                            .font(.system(size: 11))
+                            .foregroundColor(palette.secondary)
+                        if !l.teacher.isEmpty {
+                            Text("教师：\(l.teacher)").font(.system(size: 11)).foregroundColor(palette.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button("编辑") { onEdit(l) }
+                        .font(.system(size: 13))
+                        .foregroundColor(palette.accent)
+                }
+            }
+            .listStyle(PlainListStyle())
+            .navigationTitle("重叠课程")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarItems(trailing: Button("关闭") { onClose() })
+        }
+    }
+}
+
+struct CoursePreviewCard: View {
+    let lesson: Lesson
+    let palette: HubPalette
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(lesson.name).font(.system(size: 18, weight: .bold)).foregroundColor(palette.fg)
+            Text("第\(lesson.first)-\(lesson.last)节 · \(lesson.timeText)").font(.system(size: 13)).foregroundColor(palette.secondary)
+            if !lesson.room.isEmpty {
+                Text("教室：\(lesson.room)").font(.system(size: 13)).foregroundColor(palette.fg)
+            }
+            if !lesson.teacher.isEmpty {
+                Text("教师：\(lesson.teacher)").font(.system(size: 13)).foregroundColor(palette.fg)
+            }
+            Text(lesson.date.isEmpty ? "周次：\(lesson.weeks)（\(lesson.parity == 0 ? "全周" : (lesson.parity == 1 ? "单周" : "双周"))）" : "单次课程：\(lesson.date)")
+                .font(.system(size: 13))
+                .foregroundColor(palette.fg)
+            if !lesson.note.isEmpty {
+                Text("备注：\(lesson.note)").font(.system(size: 13)).foregroundColor(palette.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("关闭") { onClose() }.foregroundColor(palette.accent)
+            }
+            .padding(.top, 6)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface)
+        .cornerRadius(22)
+        .padding(24)
+    }
+}
+
