@@ -1,4 +1,3 @@
-import java.util.Properties
 
 plugins {
     id("com.android.application") version "8.7.3"
@@ -6,9 +5,6 @@ plugins {
     kotlin("plugin.compose") version "2.0.21"
     kotlin("plugin.serialization") version "2.0.21"
 }
-val localProps = Properties()
-rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { localProps.load(it) }
-fun wyProp(key:String):String = localProps.getProperty(key)?.trim()?.replace("\\","\\\\")?.replace("\"","\\\"") ?: ""
 android {
     namespace = "edu.fjjxu.hub"
     compileSdk = 35
@@ -16,17 +12,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.3.5"
-        buildConfigField("String","WEIYAN_BASE_URL","\"${wyProp("weiyan.baseUrl")}\"")
-        buildConfigField("String","WEIYAN_APITOKEN","\"${wyProp("weiyan.apitoken")}\"")
-        buildConfigField("String","WEIYAN_APPKEY","\"${wyProp("weiyan.appkey")}\"")
-        buildConfigField("String","WEIYAN_ANNOUNCE_ID","\"${wyProp("weiyan.id.announce")}\"")
-        buildConfigField("String","WEIYAN_UPDATE_ID","\"${wyProp("weiyan.id.update")}\"")
-        buildConfigField("String","WEIYAN_VAR_ID","\"${wyProp("weiyan.id.var")}\"")
-        buildConfigField("String","WEIYAN_ENCRYPTION","\"${wyProp("weiyan.encryption")}\"")
-        buildConfigField("String","WEIYAN_APPID","\"${wyProp("weiyan.appid")}\"")
-        buildConfigField("String","WEIYAN_SUCCESS_CODE","\"${wyProp("weiyan.successcode")}\"")
+        versionCode = 37
+        versionName = "0.3.6"
     }
     signingConfigs {
         create("hub") {

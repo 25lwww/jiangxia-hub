@@ -272,7 +272,7 @@ struct QizhiHomeView: View {
     // MARK: - 状态
 
     private func restoreState() {
-        session = QizhiAPI.savedSession()
+        if let saved = QizhiAPI.savedSession() { session = saved }
         phone = session?.telephone ?? phone
         keepScreen = UserDefaults.standard.bool(forKey: "qz.keepScreen")
         let savedCountdown = UserDefaults.standard.integer(forKey: "qz.countdown")
@@ -330,9 +330,12 @@ struct QizhiHomeView: View {
             }
             session = s
             status = pair.1
-            refreshWallet()
-            loadLocalState()
-            restoreFavorites()
+            // 等本轮状态刷新后再读取 session（避免同一轮内读到旧值）
+            DispatchQueue.main.async {
+                refreshWallet()
+                loadLocalState()
+                restoreFavorites()
+            }
         }
     }
 

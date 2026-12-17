@@ -20,7 +20,7 @@
 
 - 课表数据、设置、备份全部保存在本机，不上传服务器；
 - 教务登录通过内置 WebView 直连学校统一身份认证，账密仅保存在本机 Keychain/Keystore；
-- 更新检查走 GitHub Releases；
+- 更新检查走 GitHub Releases（Android 取 apk，iOS 取 ipa）；
 - 应用永久开源免费（Apache-2.0）。
 
 ## 核心功能
@@ -129,18 +129,6 @@ cd android
 
 - 输出 APK：`android/app/build/outputs/apk/debug/app-debug.apk`
 - 签名使用仓库内 `android/keystore/jiangxia-hub.jks`（别名 `jiangxia`，storePass / keyPass 均为 `jiangxiahub`），debug 与 release 共用。
-- 微验公告（可选）配置放在 `android/local.properties`（不提交仓库）：
-
-```properties
-weiyan.baseUrl=https://wy.llua.cn/v2/
-weiyan.apitoken=你的请求令牌
-weiyan.appkey=你的应用密钥
-weiyan.successcode=200
-weiyan.id.announce=公告接口ID
-weiyan.id.update=更新接口ID
-weiyan.id.var=变量接口ID
-weiyan.encryption=none
-```
 
 ### iOS
 

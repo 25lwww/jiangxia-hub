@@ -70,6 +70,8 @@ enum QizhiAPI {
     private static let keychainService = "edu.fjjxu.hub.qizhi"
     private static let keychainAccount = "session"
 
+    private static let fallbackKey = "qz.session.fallback"
+
     static func saveSession(_ s: QzSession) -> Bool {
         guard let data = try? JSONEncoder().encode(s) else { return false }
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
@@ -79,7 +81,14 @@ enum QizhiAPI {
         var add = base
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        let ok = SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        if ok {
+            UserDefaults.standard.removeObject(forKey: fallbackKey)
+            return true
+        }
+        // 自签/特殊签名环境下 Keychain 可能报错（如 errSecMissingEntitlement），退回本机 UserDefaults
+        UserDefaults.standard.set(data, forKey: fallbackKey)
+        return true
     }
 
     static func savedSession() -> QzSession? {
@@ -89,10 +98,17 @@ enum QizhiAPI {
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
+        if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+           let data = out as? Data,
+           let s = try? JSONDecoder().decode(QzSession.self, from: data) {
+            return s
+        }
         _ = query
-        return try? JSONDecoder().decode(QzSession.self, from: data)
+        if let data = UserDefaults.standard.data(forKey: fallbackKey),
+           let s = try? JSONDecoder().decode(QzSession.self, from: data) {
+            return s
+        }
+        return nil
     }
 
     static func clearSession() {
@@ -100,6 +116,7 @@ enum QizhiAPI {
                                    kSecAttrService as String: keychainService,
                                    kSecAttrAccount as String: keychainAccount]
         SecItemDelete(base as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: fallbackKey)
     }
 
     // MARK: 校验 / 字段

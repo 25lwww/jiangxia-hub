@@ -135,20 +135,15 @@ class MainActivity:ComponentActivity(){
  var guidePicker by remember { mutableStateOf(false) }
  var updateDownloadId by remember { mutableLongStateOf(-1L) }
  var exitArmed by remember { mutableStateOf(false) }
- var announcement by remember { mutableStateOf("") }
- var quote by remember { mutableStateOf("") }
+  var quote by remember { mutableStateOf("") }
  LaunchedEffect(Unit){
   quote=withContext(Dispatchers.IO){runCatching{HitokotoClient.fetch()}.getOrNull()}.orEmpty()
  }
- var updateInfo by remember { mutableStateOf<WeiyanUpdate?>(null) }
+ var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
  LaunchedEffect(Unit){
-  if(WeiyanClient.configured()){
-   val ann=withContext(Dispatchers.IO){runCatching{WeiyanClient.fetchAnnouncement()}.getOrNull()}
-   if(!ann.isNullOrBlank())announcement=ann
-  }
   val release=withContext(Dispatchers.IO){runCatching{GitHubUpdate.fetch()}.getOrNull()}
   if(release!=null&&GitHubUpdate.isNewer(release.version,BuildConfig.VERSION_NAME)&&release.apkUrl.isNotBlank()){
-   updateInfo=WeiyanUpdate(release.version,release.notes,release.apkUrl,false)
+   updateInfo=UpdateInfo(release.version,release.notes,release.apkUrl)
   }
  }
  fun update(p:Plan){plan=p;PlanStore.save(activity,p)}
@@ -229,7 +224,7 @@ class MainActivity:ComponentActivity(){
         }
        }
      )
-    "首页"->HomePage(plan,date,fg,secondary,surface,padding,announcement=announcement,quote=quote,onAnnouncement={LifeLinks.openQqChannel(activity)?.let{Toast.makeText(activity,it,Toast.LENGTH_SHORT).show()}},onOpen={name->openShortcut(name)},onPickDate={date=it},onManage={editShortcuts=true},onManageGuides={guidePicker=true})
+    "首页"->HomePage(plan,date,fg,secondary,surface,padding,quote=quote,onAnnouncement={LifeLinks.openQqChannel(activity)?.let{Toast.makeText(activity,it,Toast.LENGTH_SHORT).show()}},onOpen={name->openShortcut(name)},onPickDate={date=it},onManage={editShortcuts=true},onManageGuides={guidePicker=true})
     "生活"->LifePage(fg,secondary,surface,padding,onOpen={name->openShortcut(name)})
     "趣智校园"->QizhiPage(activity,fg,secondary,surface,padding)
     "快递取件"->ExpressPage(fg,secondary,surface,padding)
@@ -380,7 +375,7 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable private fun HomePage(plan:Plan,date:LocalDate,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,announcement:String,quote:String,onAnnouncement:()->Unit,onOpen:(String)->Unit,onPickDate:(LocalDate)->Unit,onManage:()->Unit,onManageGuides:()->Unit){
+@Composable private fun HomePage(plan:Plan,date:LocalDate,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,quote:String,onAnnouncement:()->Unit,onOpen:(String)->Unit,onPickDate:(LocalDate)->Unit,onManage:()->Unit,onManageGuides:()->Unit){
  var zoomGuide by remember{mutableStateOf<GuideImage?>(null)}
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
    Spacer(Modifier.height(17.dp));Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(quote.ifBlank{"你好，今天也顺利"},fontSize=14.sp,color=secondary,maxLines=2);Text("${date.monthValue}月${date.dayOfMonth}日 · 星期${weekNames[date.dayOfWeek.value-1]}",fontSize=23.sp,fontWeight=FontWeight.Bold,color=fg)}}
@@ -404,7 +399,7 @@ class MainActivity:ComponentActivity(){
    GuideImageCard(img){zoomGuide=img}
    Spacer(Modifier.height(10.dp))
   }
-  Spacer(Modifier.height(22.dp));Surface(onClick=onAnnouncement,shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){HubIcon("announcement",Modifier.size(21.dp),accent);Spacer(Modifier.width(10.dp));Column{Text("校园公告",fontWeight=FontWeight.SemiBold,color=fg);Text(announcement.ifBlank{"点击加入 QQ 频道查看公告"},fontSize=12.sp,color=secondary,maxLines=4);Text("点击进入 QQ 频道",fontSize=10.sp,color=accent)}}}
+  Spacer(Modifier.height(22.dp));Surface(onClick=onAnnouncement,shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){HubIcon("announcement",Modifier.size(21.dp),accent);Spacer(Modifier.width(10.dp));Column{Text("校园公告",fontWeight=FontWeight.SemiBold,color=fg);Text("点击加入 QQ 频道查看公告",fontSize=12.sp,color=secondary,maxLines=4);Text("点击进入 QQ 频道",fontSize=10.sp,color=accent)}}}
   Spacer(Modifier.height(14.dp))
  }
  zoomGuide?.let{GuideZoomDialog(it){zoomGuide=null}}
@@ -503,7 +498,7 @@ class MainActivity:ComponentActivity(){
   }
  }
 }
-@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(WeiyanUpdate)->Unit){
+@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit){
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("我的",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
   Surface(shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简 ·便利省心 · 一切为了大学生",fontSize=12.sp,color=secondary)};SponsorButton(fg)}}

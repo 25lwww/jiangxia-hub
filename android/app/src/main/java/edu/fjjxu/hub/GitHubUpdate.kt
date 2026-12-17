@@ -6,6 +6,9 @@ import java.net.URL
 
 data class GithubRelease(val version:String,val notes:String,val apkUrl:String,val ipaUrl:String,val pageUrl:String)
 
+/** 更新弹窗用的数据结构（GitHub Release 来源）。 */
+data class UpdateInfo(val version:String,val notes:String,val url:String,val must:Boolean=false)
+
 /** 从 GitHub 仓库的 latest Release 检查更新（Android 取 .apk 资源）。 */
 object GitHubUpdate {
     private const val API="https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest"
@@ -46,8 +49,8 @@ object GitHubUpdate {
     }
 
     /** 转成现有更新弹窗用的结构（Android 取 apk 下载地址）。 */
-    fun asUpdate(r:GithubRelease?):WeiyanUpdate?{
+    fun asUpdate(r:GithubRelease?):UpdateInfo?{
         if(r==null||r.apkUrl.isBlank())return null
-        return WeiyanUpdate(r.version,r.notes,r.apkUrl,false)
+        return UpdateInfo(r.version,r.notes,r.apkUrl)
     }
 }
