@@ -277,16 +277,12 @@ struct ScheduleView: View {
                             Text(lesson.room).font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
                         }
                         Text("\(lesson.weeks)周").font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
-                        Text("\(block.first)-\(block.last)节").font(.system(size: 7, weight: .semibold)).foregroundColor(subColor)
                         if block.last > block.first && !lesson.note.isEmpty {
                             Text(lesson.note).font(.system(size: 7)).foregroundColor(subColor).lineLimit(1)
                         }
                     } else {
                         if !lesson.room.isEmpty {
                             Text(lesson.room).font(.system(size: 8, weight: .medium)).foregroundColor(subColor).multilineTextAlignment(.center).lineLimit(2)
-                        }
-                        if block.last - block.first >= 1 {
-                            Text("\(block.first)-\(block.last)").font(.system(size: 8, weight: .semibold)).foregroundColor(subColor)
                         }
                     }
                 }

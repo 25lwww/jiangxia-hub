@@ -60,6 +60,26 @@ fun reschedule(c:Context){
     val exact=p.strong&&Build.VERSION.SDK_INT>=31&&am.canScheduleExactAlarms()
     try { if(exact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) } catch(_:SecurityException) { am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) }
  }
+   // 晚间汇总：开启「课程提醒」后，每天 21:00 提示明天有几门课、第一节是什么课（与 iOS 端一致）
+   if(p.enabled){
+    val tomorrow=d.plusDays(1)
+    val z=d.atTime(21,0).atZone(ZoneId.systemDefault())
+    if(!z.isBefore(now.plusSeconds(5))){
+     val nextTerm=p.terms.firstOrNull{ val s=runCatching{LocalDate.parse(it.start)}.getOrDefault(today); !tomorrow.isBefore(s)&&tomorrow.isBefore(s.plusWeeks(it.count.toLong())) }
+     val nextList=nextTerm?.on(tomorrow).orEmpty()
+     if(nextList.isNotEmpty()){
+      val lines=nextList.take(4).map{l-> val st=times.getOrElse(l.first-1){""}.substringBefore('-'); st+" "+l.name+(if(l.room.isNotBlank())" · "+l.room else "")}
+      var bodyText=lines.joinToString("\n")
+      if(nextList.size>4)bodyText+="\n等 ${nextList.size} 门课"
+      val code=("summary|$d").hashCode()
+      val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$code").putExtra("title","明天有 ${nextList.size} 门课").putExtra("body",bodyText).putExtra("date",tomorrow.toString())
+      scheduled+=code.toString()
+      val pi=PendingIntent.getBroadcast(c,code,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+      val exact=p.strong&&Build.VERSION.SDK_INT>=31&&am.canScheduleExactAlarms()
+      try { if(exact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) else am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) } catch(_:SecurityException) { am.set(AlarmManager.RTC_WAKEUP,z.toInstant().toEpochMilli(),pi) }
+     }
+    }
+   }
  }
  prefs.edit().putStringSet("ids",scheduled).apply()
 }

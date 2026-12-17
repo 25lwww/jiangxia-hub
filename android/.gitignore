@@ -6,3 +6,5 @@ local.properties
 *.keystore
 *.apk
 secrets.properties
+
+!keystore/jiangxia-hub.jks

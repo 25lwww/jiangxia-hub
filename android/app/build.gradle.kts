@@ -16,8 +16,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.3.0"
+        versionCode = 32
+        versionName = "0.3.1"
         buildConfigField("String","WEIYAN_BASE_URL","\"${wyProp("weiyan.baseUrl")}\"")
         buildConfigField("String","WEIYAN_APITOKEN","\"${wyProp("weiyan.apitoken")}\"")
         buildConfigField("String","WEIYAN_APPKEY","\"${wyProp("weiyan.appkey")}\"")
@@ -27,6 +27,18 @@ android {
         buildConfigField("String","WEIYAN_ENCRYPTION","\"${wyProp("weiyan.encryption")}\"")
         buildConfigField("String","WEIYAN_APPID","\"${wyProp("weiyan.appid")}\"")
         buildConfigField("String","WEIYAN_SUCCESS_CODE","\"${wyProp("weiyan.successcode")}\"")
+    }
+    signingConfigs {
+        create("hub") {
+            storeFile = rootProject.file("keystore/jiangxia-hub.jks")
+            storePassword = "jiangxiahub"
+            keyAlias = "jiangxia"
+            keyPassword = "jiangxiahub"
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("hub") }
+        getByName("release") { signingConfig = signingConfigs.getByName("hub") }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

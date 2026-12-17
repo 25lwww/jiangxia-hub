@@ -322,11 +322,9 @@ class MainActivity:ComponentActivity(){
             if(lesson.teacher.isNotBlank())Text("师 ${lesson.teacher}",fontSize=7.sp,lineHeight=8.sp,fontWeight=FontWeight.Medium,color=subColor,textAlign=TextAlign.Center,maxLines=1)
             if(lesson.room.isNotBlank())Text(lesson.room,fontSize=7.sp,lineHeight=8.sp,color=subColor,textAlign=TextAlign.Center,maxLines=1)
             Text("${lesson.weeks}周",fontSize=7.sp,lineHeight=8.sp,color=subColor,textAlign=TextAlign.Center,maxLines=1)
-            Text("${blockFirst}-${blockLast}节",fontSize=7.sp,lineHeight=8.sp,fontWeight=FontWeight.SemiBold,color=subColor)
             if(blockLast>blockFirst&&lesson.note.isNotBlank())Text(lesson.note,fontSize=7.sp,lineHeight=8.sp,color=subColor,textAlign=TextAlign.Center,maxLines=1)
            }else{
             if(lesson.room.isNotBlank())Text(lesson.room,fontSize=8.sp,lineHeight=9.sp,fontWeight=FontWeight.Medium,color=subColor,textAlign=TextAlign.Center,maxLines=2)
-            if(blockLast-blockFirst>=1)Text("$blockFirst-$blockLast",fontSize=8.sp,fontWeight=FontWeight.SemiBold,color=subColor)
            }
           }
          }

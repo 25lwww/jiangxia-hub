@@ -33,6 +33,8 @@ cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+Android 签名统一使用仓库内 `android/keystore/jiangxia-hub.jks`（别名 `jiangxia`，库/密钥口令 `jiangxiahub`），debug 与 release 共用，保证各次构建签名一致；首次换用该签名时需先卸载旧版。
+
 微验公告与更新的密钥放在 `android/local.properties`（不随仓库提交）。
 
 ## iOS 说明
