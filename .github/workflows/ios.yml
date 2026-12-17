@@ -32,7 +32,7 @@ jobs:
         run: |
           set -o pipefail
           cd ios
-          SIM=$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone" | head -1 | sed -E 's/^\(([^()]*)\).*/\1/' | sed -E 's/[[:space:]]+$//')
+          SIM=$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone" | head -1 | sed -E 's/^[[:space:]]+([^(]+) \(.*/\1/' | sed -E 's/[[:space:]]+$//')
           echo "Using simulator: [$SIM]"
           xcrun simctl list devices available | grep iPhone | head -5
           xcodebuild test -project JiangxiaHub.xcodeproj -scheme JiangxiaHub \
