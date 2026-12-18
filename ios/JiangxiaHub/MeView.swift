@@ -67,7 +67,7 @@ struct MeView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("课表概况").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
                         Text("\(term.title) · \(term.count) 周").font(.system(size: 13)).foregroundColor(palette.secondary)
-                        Text("化繁为简 ·便利省心 · 一切为了大学生").font(.system(size: 12)).foregroundColor(palette.secondary)
+                        Text("化繁为简 · 便利省心 · 一切为了大学生").font(.system(size: 12)).foregroundColor(palette.secondary)
                     }
                     Spacer()
                     Button("赞助") { showSponsor = true }
@@ -174,6 +174,17 @@ struct MeView: View {
 
                 NavigationLink(destination: AboutView()) {
                     Text("关于与开源致谢")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(palette.fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(15)
+                        .background(palette.surface)
+                        .cornerRadius(21)
+                }
+                .buttonStyle(PlainButtonStyle())
+
+                NavigationLink(destination: PrivacyView()) {
+                    Text("声明与隐私边界")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(palette.fg)
                         .frame(maxWidth: .infinity, alignment: .leading)

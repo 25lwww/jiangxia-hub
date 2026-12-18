@@ -224,6 +224,7 @@ A：可以。新版导出的 `jxhub-backup` 加密 JSON 在 Android / iOS 均可
 - [WUTer-pocket](https://github.com/adrian147258/WUTer-pocket)
 - [LinYu](https://github.com/yehu-imei/linyu)（蓝牙水控协议、签名与流程的逆向成果）
 - [QuickJump](https://github.com/chuhe0719/QuickJump)（快递快捷跳转入口）
+- [GKD](https://github.com/gkd-kit/gkd)（后台常驻保活思路参考：specialUse 前台服务）
 - [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)
 
 ## 许可

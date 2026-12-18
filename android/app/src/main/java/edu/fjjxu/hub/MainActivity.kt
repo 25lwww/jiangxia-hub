@@ -2,6 +2,7 @@ package edu.fjjxu.hub
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.app.AlarmManager
@@ -98,19 +99,33 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
   if(Build.VERSION.SDK_INT>=33)permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
   ensureChannels(this)
+  hideFromRecents()
+  ensureKeepAlive()
   setContent { HubApp(this) }
  }
- override fun onResume(){super.onResume();Thread({reschedule(this);refreshWidgets(this)},"hub-widget-refresh").start()}
+ override fun onResume(){super.onResume();hideFromRecents();ensureKeepAlive();Thread({reschedule(this);refreshWidgets(this)},"hub-widget-refresh").start()}
+
+ /** 参考 GKD：在「最近任务」隐藏本应用卡片（默认开启且不可关闭）。 */
+ private fun hideFromRecents(){
+  runCatching{ getSystemService(ActivityManager::class.java).appTasks.forEach{ it.setExcludeFromRecents(true) } }
+ }
+
+ /** 用户已开启「后台常驻」但通知/服务因升级、系统清理消失时，打开或回到 App 时自动补启动（无常驻轮询）。 */
+ private fun ensureKeepAlive(){
+  runCatching{ if(KeepAliveService.enabled(this)&&!KeepAliveService.running)KeepAliveService.start(this) }
+ }
 }
 
 @Composable private fun HubApp(activity:Activity){
  var plan by remember { mutableStateOf(displayPlan(activity)) }
+ var resumeTick by remember { mutableStateOf(0) }
  val snackbarHostState=remember{SnackbarHostState()}
  val uiScope=rememberCoroutineScope()
  val lifecycleOwner=LocalLifecycleOwner.current
  DisposableEffect(lifecycleOwner){
   val observer=LifecycleEventObserver{_,event->
    if(event==Lifecycle.Event.ON_RESUME){
+    resumeTick++
     runCatching{plan=displayPlan(activity)}
    }
   }
@@ -228,7 +243,7 @@ class MainActivity:ComponentActivity(){
     "生活"->LifePage(fg,secondary,surface,padding,onOpen={name->openShortcut(name)})
     "趣智校园"->QizhiPage(activity,fg,secondary,surface,padding)
     "快递取件"->ExpressPage(fg,secondary,surface,padding)
-    else->MyPage(activity,plan,fg,secondary,surface,padding,::update,onUpdateFound={updateInfo=it})
+    else->MyPage(activity,plan,fg,secondary,surface,padding,::update,onUpdateFound={updateInfo=it},tick=resumeTick)
     }
    }
   }
@@ -498,13 +513,16 @@ class MainActivity:ComponentActivity(){
   }
  }
 }
-@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit){
+@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit,tick:Int){
+ var showDebugSched by remember{mutableStateOf(false)}
+ var debugResult by remember{mutableStateOf("")}
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("我的",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
-  Surface(shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简 ·便利省心 · 一切为了大学生",fontSize=12.sp,color=secondary)};SponsorButton(fg)}}
+  Surface(shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("课表概况",fontWeight=FontWeight.Bold,color=fg);Text("${plan.currentTerm().title} · ${plan.currentTerm().count} 周",fontSize=13.sp,color=secondary);Text("化繁为简 · 便利省心 · 一切为了大学生",fontSize=12.sp,color=secondary)};SponsorButton(fg)}}
+  Spacer(Modifier.height(13.dp))
+  Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","permissions"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("权限设置",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it)ensureNotificationPermission(activity)}
-    SettingSwitch("强提醒（精确闹钟）",plan.strong,fg){enabled->update(plan.copy(strong=enabled));if(enabled&&Build.VERSION.SDK_INT>=31){val am=activity.getSystemService(AlarmManager::class.java);if(!am.canScheduleExactAlarms())activity.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:${activity.packageName}")))}}
+   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it){ensureNotificationPermission(activity);ensureExactAlarmPermission(activity)}}
    SettingSwitch("上课提醒",plan.start,fg){update(plan.copy(start=it))};SettingSwitch("下课提醒",plan.end,fg){update(plan.copy(end=it))}
    SettingSwitch("前晚汇总",plan.summary,fg){update(plan.copy(summary=it));if(it)ensureNotificationPermission(activity)}
    Row(verticalAlignment=Alignment.CenterVertically){
@@ -515,14 +533,60 @@ class MainActivity:ComponentActivity(){
     },enabled=plan.enabled&&plan.summary){Text(plan.summaryTime,fontSize=13.sp)}
    }
     Row(verticalAlignment=Alignment.CenterVertically){Text("提前",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf(5,10,15,30).forEach{FilterChip(plan.minutes==it,{update(plan.copy(minutes=it))},label={Text("${it}分",maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
-    Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("响铃","振动","静音").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i))},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
+    Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("强","中","弱").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i));Toast.makeText(activity,when(i){0->"强：响铃、震动、锁屏、横幅、桌面角标";1->"中：震动、锁屏、横幅";else->"弱：静音、锁屏、横幅"},Toast.LENGTH_SHORT).show()},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={
+     ensureNotificationPermission(activity)
+     sendTestNotification(activity)
+     Toast.makeText(activity,"已发送测试通知，请在通知栏查看",Toast.LENGTH_SHORT).show()
+    }){Text("测试通知",fontSize=13.sp)}
+     OutlinedButton(onClick={showDebugSched=true}){Text("定时测试",fontSize=13.sp)}}
+    val schedPrefs=activity.getSharedPreferences("scheduled_alerts",0)
+    val schedCount=schedPrefs.getInt("count",0)
+    val schedNext=schedPrefs.getString("next","").orEmpty()
+    val exactOk=Build.VERSION.SDK_INT<31||(activity.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms()?:true)
+    Text(if(schedCount>0)"已排程 $schedCount 条（${if(exactOk)"精确闹钟" else "近似闹钟，可能延迟"}），最近：$schedNext" else "尚未排程：请确认已导入/添加课程并打开「课程提醒」",fontSize=11.sp,color=secondary,modifier=Modifier.padding(top=2.dp))
+    if(!exactOk){
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+      Text("精确闹钟未开启：请点右侧按钮在系统设置中允许「闹钟和提醒」",Modifier.weight(1f),fontSize=12.sp,color=MaterialTheme.colorScheme.error)
+      TextButton(onClick={ensureExactAlarmPermission(activity)}){Text("去开启",fontSize=12.sp)}
+     }
+    }
+    if(debugResult.isNotBlank())Text(debugResult,fontSize=11.sp,color=secondary)
   }}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
    OutlinedButton(onClick={requestPinWidget(activity)},modifier=Modifier.padding(top=6.dp)){Text("添加桌面小组件",fontSize=13.sp)}}}
   Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)
-  Spacer(Modifier.height(13.dp));AboutSection(activity,fg,secondary,surface,onUpdateFound)
+  Spacer(Modifier.height(13.dp));Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","about"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("关于与开源致谢",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
+  Spacer(Modifier.height(13.dp));Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","privacy"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("声明与隐私边界",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(15.dp))
+ }
+ if(showDebugSched){
+  var dbgTitle by remember{mutableStateOf("调试提醒")}
+  var dbgSec by remember{mutableStateOf("60")}
+  val notifOkNow=Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(activity,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
+  val exactOkNow=Build.VERSION.SDK_INT<31||(activity.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms()?:true)
+  AlertDialog(
+   onDismissRequest={showDebugSched=false},
+   title={Text("定时测试通知")},
+   text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Text("通知权限：${if(notifOkNow)"已允许" else "未允许"}　精确闹钟：${if(exactOkNow)"已开启" else "未开启（可能延迟）"}",fontSize=12.sp,color=secondary)
+    OutlinedTextField(dbgTitle,{dbgTitle=it},label={Text("通知标题")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    OutlinedTextField(dbgSec,{dbgSec=it.filter(Char::isDigit)},label={Text("多少秒后触发（默认 60）")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    Text("排程后会立即返回结果；即使 App 在后台或进程被回收，AlarmManager 也会唤醒广播接收器发通知。若在系统里「强行停止」应用或部分系统清理后台会取消闹钟，可重新打开 App 后重试。",fontSize=11.sp,color=secondary)
+   }},
+   confirmButton={TextButton(onClick={
+    val sec=dbgSec.toLongOrNull()?.coerceIn(1,86400)?:60L
+    val trigger=System.currentTimeMillis()+sec*1000L
+    val fmt=java.text.SimpleDateFormat("HH:mm:ss",Locale.CHINA)
+    val body="定时测试通知（触发时间 ${fmt.format(java.util.Date(trigger))}）"
+    val res=scheduleDebugNotification(activity,sec,dbgTitle.ifBlank{"调试提醒"},body)
+    debugResult=res
+    Toast.makeText(activity,res,Toast.LENGTH_LONG).show()
+    showDebugSched=false
+   }){Text("排程")}},
+   dismissButton={TextButton(onClick={showDebugSched=false}){Text("取消")}}
+  )
  }
 }
 
@@ -660,4 +724,12 @@ internal fun requestPinWidget(activity:Activity){
   val ok=runCatching{mgr.requestPinAppWidget(provider,null,null)}.getOrDefault(false)
   if(!ok)Toast.makeText(activity,"无法唤起添加小组件，请长按桌面空白处手动添加",Toast.LENGTH_LONG).show()
  }else Toast.makeText(activity,"当前桌面不支持一键添加，请长按桌面空白处手动添加",Toast.LENGTH_LONG).show()
+}
+
+/** Android 12+ 精确闹钟需要用户在系统里允许；打开课程提醒时引导一次。 */
+internal fun ensureExactAlarmPermission(activity:Activity){
+ if(Build.VERSION.SDK_INT<31)return
+ val am=activity.getSystemService(AlarmManager::class.java)?:return
+ if(am.canScheduleExactAlarms())return
+ runCatching{activity.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:${activity.packageName}")))}.onFailure{}
 }

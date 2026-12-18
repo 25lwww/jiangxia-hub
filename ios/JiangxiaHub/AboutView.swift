@@ -20,7 +20,8 @@ struct AboutView: View {
         ("Android Design System Skills", "https://github.com/Yang-Ya-Chao/android-design-system-skills"),
         ("FolkPatch", "https://github.com/LyraVoid/FolkPatch"),
         ("QuickJump", "https://github.com/chuhe0719/QuickJump"),
-        ("LinYu", "https://github.com/yehu-imei/linyu")
+        ("LinYu", "https://github.com/yehu-imei/linyu"),
+        ("GKD", "https://github.com/gkd-kit/gkd")
     ]
 
     private func checkUpdate() {
@@ -81,6 +82,33 @@ struct AboutView: View {
                 .background(palette.surface)
                 .cornerRadius(21)
 
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+        }
+        .background(palette.bg.ignoresSafeArea())
+        .navigationTitle("关于")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(item: $prompt) { item in
+            Alert(title: Text("发现新版本 \(item.info.version)"),
+                  message: Text(item.info.notes.isEmpty ? "建议更新到最新版本" : item.info.notes),
+                  primaryButton: .default(Text("前往下载")) {
+                      let url = item.info.ipaUrl.isEmpty ? item.info.pageUrl : item.info.ipaUrl
+                      if !url.isEmpty { LifeLinks.openUri(url) }
+                  },
+                  secondaryButton: .cancel(Text("稍后")))
+        }
+    }
+}
+
+struct PrivacyView: View {
+    @EnvironmentObject var store: PlanStore
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("声明与隐私边界")
                         .font(.system(size: 15, weight: .bold))
@@ -111,16 +139,7 @@ struct AboutView: View {
             .padding(.vertical, 16)
         }
         .background(palette.bg.ignoresSafeArea())
-        .navigationTitle("关于")
+        .navigationTitle("声明与隐私边界")
         .navigationBarTitleDisplayMode(.inline)
-        .alert(item: $prompt) { item in
-            Alert(title: Text("发现新版本 \(item.info.version)"),
-                  message: Text(item.info.notes.isEmpty ? "建议更新到最新版本" : item.info.notes),
-                  primaryButton: .default(Text("前往下载")) {
-                      let url = item.info.ipaUrl.isEmpty ? item.info.pageUrl : item.info.ipaUrl
-                      if !url.isEmpty { LifeLinks.openUri(url) }
-                  },
-                  secondaryButton: .cancel(Text("稍后")))
-        }
     }
 }
