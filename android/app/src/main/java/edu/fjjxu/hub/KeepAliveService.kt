@@ -11,14 +11,19 @@ import androidx.core.app.NotificationCompat
  * 只维持一条低优先级常驻通知，不做轮询、不持 WakeLock，静默低耗电。
  */
 class KeepAliveService:Service(){
+ private val handler=android.os.Handler(android.os.Looper.getMainLooper())
+ private val refreshTick=Runnable{ updateNotification(this) }
+
  override fun onBind(intent:Intent?):IBinder?=null
 
  override fun onCreate(){
   super.onCreate()
   running=true
+  instance=this
   ensureChannel(this)
   startForeground(NOTIFY_ID,buildNotification(this))
   scheduleNextRefresh(this)
+  scheduleHandlerRefresh()
  }
 
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
@@ -26,7 +31,29 @@ class KeepAliveService:Service(){
   return START_STICKY
  }
 
- override fun onDestroy(){running=false;super.onDestroy()}
+ override fun onDestroy(){
+  handler.removeCallbacks(refreshTick)
+  instance=null
+  running=false
+  super.onDestroy()
+ }
+
+ /** 前台服务存活期间用 Handler 在下一节课结束点精确刷新（不依赖 AlarmManager/Doze 策略，开销极低）。 */
+ private fun scheduleHandlerRefresh(){
+  handler.removeCallbacks(refreshTick)
+  runCatching{
+   val plan=PlanStore.load(this)
+   val now=java.time.LocalTime.now()
+   val today=java.time.LocalDate.now()
+   val nextEnd=plan.on(today).mapNotNull{l->
+    val raw=times.getOrElse(l.last-1){times.last()}
+    runCatching{java.time.LocalTime.parse(raw.substringAfter('-'))}.getOrNull()
+   }.filter{it.isAfter(now)}.minOrNull()?:return
+   val at=today.atTime(nextEnd).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+   val delay=at-System.currentTimeMillis()
+   if(delay>0)handler.postDelayed(refreshTick,delay)
+  }
+ }
 
  companion object{
   const val CHANNEL_ID="hub_keep_alive"
@@ -35,6 +62,7 @@ class KeepAliveService:Service(){
   const val PREF="hub_keepalive"
   const val KEY_ENABLED="enabled"
   @Volatile var running=false
+  @Volatile private var instance:KeepAliveService?=null
 
   private fun buildNotification(c:Context):Notification{
    val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -75,6 +103,7 @@ class KeepAliveService:Service(){
     ensureChannel(c)
     c.getSystemService(NotificationManager::class.java).notify(NOTIFY_ID,buildNotification(c))
    }
+   instance?.scheduleHandlerRefresh()
    scheduleNextRefresh(c)
   }
 
