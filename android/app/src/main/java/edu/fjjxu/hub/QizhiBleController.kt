@@ -117,7 +117,10 @@ object QizhiBleController {
         val xfData=edu.fjjxu.hub.ble.BleFrame.toHex(payload).lowercase()
         val sig=BleSignBuilder.signUpload(account.loginCode,account.telephone,xfData)
             ?:run{reportFail(account,session);return CloseResult.SettledPending("已关闭，结算签名失败，账单稍后核对")}
-        val uploadCall=withContext(Dispatchers.IO){runCatching{QizhiClient.bleUpload(account,session.protocol,session.random,xfData,sig)}.getOrNull()}
+        // 对齐 LinYu closeAndSettle：上传用「关阀重连后」状态帧里的 protocolType / randomNumber，而不是开阀时保存的旧值
+        val protoType=st.protocolType
+        val randNum=st.randomNumber
+        val uploadCall=withContext(Dispatchers.IO){runCatching{QizhiClient.bleUpload(account,protoType,randNum,xfData,sig)}.getOrNull()}
         if(uploadCall==null){
             reportFail(account,session)
             return CloseResult.SettledPending("已关闭，结算上传网络异常，金额请稍后查看账单")
@@ -132,7 +135,13 @@ object QizhiBleController {
         val plain=KlcxkjCrypto.decryptByAes(clData)
         val backHex=plain?.let{if('-' in it)it.substringAfter('-') else it}.orEmpty()
         val back=edu.fjjxu.hub.ble.BleFrame.fromHex(backHex)
-        val cleared=back!=null&&back.isNotEmpty()&&ble.writeBack(back)
+        // 写回 0x86 后复查设备状态是否为 0（对齐 LinYu BleSettlementCleanup.confirm，最多两次）
+        var cleared=false
+        for(attempt in 0 until 2){
+            if(back!=null&&back.isNotEmpty())runCatching{ble.writeBack(back)}
+            if(ble.query(4000L)?.state==0){cleared=true;break}
+            if(attempt==0)delay(400)
+        }
         ble.disconnect();active.remove(session.sn);QizhiStore.clearBleSession(context,account)
         if(!cleared)return CloseResult.SettledPending("账单已结清，但设备清理未确认，请靠近设备再点一次")
         return CloseResult.Closed(result)

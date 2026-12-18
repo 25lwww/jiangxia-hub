@@ -216,7 +216,8 @@ enum QzBleFlow {
             reportFail(session: session, bleSession: s)
             return .settledPending("已关闭，结算签名失败，账单稍后核对")
         }
-        let upload = QizhiAPI.bleUpload(session, proto: s.proto, random: s.random, xfData: xfData, signature: sig)
+        // 对齐 LinYu closeAndSettle：用关阀重连后状态帧的 protocolType / randomNumber，而非开阀时的旧值
+        let upload = QizhiAPI.bleUpload(session, proto: state.protocolType, random: state.randomNumber, xfData: xfData, signature: sig)
         let accepted = upload.ok || upload.code == 0 || upload.code == 206 || upload.code == 209
         if !accepted {
             // 266：结算未就绪/延迟（短时用水常见），不上报作废
@@ -232,7 +233,11 @@ enum QzBleFlow {
         }
         let back = BleFrame.fromHex(backHex)
         var cleared = false
-        if let b = back, !b.isEmpty, ble.writeBack(b) { cleared = true }
+        for attempt in 0..<2 {
+            if let b = back, !b.isEmpty { _ = ble.writeBack(b) }
+            if ble.query(timeout: 4)?.state == 0 { cleared = true; break }
+            if attempt == 0 { Thread.sleep(forTimeInterval: 0.4) }
+        }
         ble.disconnect()
         QizhiStore.clearBleSession(session)
         if !cleared { return .settledPending("账单已结清，但设备清理未确认，请靠近设备再点一次") }
