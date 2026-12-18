@@ -79,7 +79,7 @@ enum QzBleFlow {
         }
         // 与 LinYu BleShowerController 一致：state=3/6 是「已关阀但留有未结算消费记录」
         if state.state == 3 || state.state == 6 {
-            let outcome = settlePending(session: session, ble: ble, state: state)
+            let outcome = settlePending(session: session, ble: ble, state: state, peripheralId: peripheralId)
             if !outcome.uploaded {
                 ble.disconnect()
                 return .failed("设备有未结算记录，自动补结算失败：\(outcome.message)")
@@ -141,8 +141,28 @@ enum QzBleFlow {
         _ = QizhiAPI.bleFail(session, consumeDate: s.consumeDate, signature: sig)
     }
 
+    /// 写回 0x86 后确认设备记录已清（state==0）。
+    /// 设备在写回后可能短暂断开/重启：查询失败时重连再查，避免把已清理误判为未确认。
+    private static func confirmCleanup(ble: QzBLE, back: [UInt8]?, peripheralId: UUID?) -> Bool {
+        var wrote = false
+        for attempt in 0..<3 {
+            if !wrote, let b = back, !b.isEmpty { wrote = ble.writeBack(b) }
+            var st = ble.query(timeout: 4)
+            if st == nil, let pid = peripheralId {
+                Thread.sleep(forTimeInterval: 0.5)
+                if case .ready = ble.connect(identifier: pid) {
+                    if !wrote, let b = back, !b.isEmpty { wrote = ble.writeBack(b) }
+                    st = ble.query(timeout: 4)
+                }
+            }
+            if st?.state == 0 { return true }
+            if attempt < 2 { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        return false
+    }
+
     /// 补结算（对齐 LinYu settlePending）：0x85 采集 → 上传（xfData 小写签名）→ 解密 clData → 0x86 写回 → 复查 state==0
-    static func settlePending(session: QzSession, ble: QzBLE, state: QzDeviceState) -> SettleOutcome {
+    static func settlePending(session: QzSession, ble: QzBLE, state: QzDeviceState, peripheralId: UUID? = nil) -> SettleOutcome {
         guard let payload = ble.collect() else {
             return SettleOutcome(uploaded: false, cleared: false, message: "未能读取消费数据")
         }
@@ -170,12 +190,7 @@ enum QzBleFlow {
             if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
         let back = BleFrame.fromHex(backHex)
-        var cleared = false
-        for attempt in 0..<2 {
-            if let b = back, !b.isEmpty { _ = ble.writeBack(b) }
-            if ble.query(timeout: 4)?.state == 0 { cleared = true; break }
-            if attempt == 0 { Thread.sleep(forTimeInterval: 0.4) }
-        }
+        let cleared = confirmCleanup(ble: ble, back: back, peripheralId: peripheralId)
         return SettleOutcome(uploaded: true, cleared: cleared, message: "")
     }
 
@@ -261,12 +276,7 @@ enum QzBleFlow {
             if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
         let back = BleFrame.fromHex(backHex)
-        var cleared = false
-        for attempt in 0..<2 {
-            if let b = back, !b.isEmpty { _ = ble.writeBack(b) }
-            if ble.query(timeout: 4)?.state == 0 { cleared = true; break }
-            if attempt == 0 { Thread.sleep(forTimeInterval: 0.4) }
-        }
+        let cleared = confirmCleanup(ble: ble, back: back, peripheralId: pid)
         ble.disconnect()
         QizhiStore.clearBleSession(session)
         if !cleared { return .settledPending("账单已结清，但设备清理未确认，请靠近设备再点一次") }
