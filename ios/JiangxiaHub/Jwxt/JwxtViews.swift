@@ -15,11 +15,31 @@ func jwxtToolURL(_ name: String) -> URL {
     }
 }
 
-final class WebHolder: NSObject, ObservableObject, WKNavigationDelegate {
+final class WebHolder: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     @Published var pageTitle: String = ""
     weak var webView: WKWebView?
     var titleResolver: ((String) -> String)?
     var onFinished: (() -> Void)?
+
+    /// 正方教务的菜单项（href="javascript:void(0);"）点击后走 window.open / target=_blank。
+    /// WKWebView 默认不处理新窗口，这里把新窗口的请求改到当前 WebView 打开。
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+            webView.load(URLRequest(url: url))
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+            webView.load(URLRequest(url: url))
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let url = webView.url?.absoluteString ?? ""
@@ -47,8 +67,10 @@ struct HubWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = WKWebsiteDataStore.default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = holder
+        wv.uiDelegate = holder
         holder.webView = wv
         wv.load(URLRequest(url: url))
         return wv
