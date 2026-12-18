@@ -252,7 +252,9 @@ struct QizhiHomeView: View {
     }
 
     private func deviceCard(_ device: QzWaterDevice) -> some View {
-        let inUse = !device.activeOrder.isEmpty
+        // 蓝牙开阀成功后会话已落盘；即便服务端暂未返回订单号，也视为“用水中”，显示结束用水
+        let bleActive = session.flatMap { QizhiStore.bleSession($0) }?.sn == device.sn
+        let inUse = !device.activeOrder.isEmpty || bleActive
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -689,7 +691,13 @@ struct QizhiHomeView: View {
                     busy = false
                     switch result {
                     case .opened(let sess):
-                        registerActiveOrder(device, order: sess.orderNo, at: Date().timeIntervalSince1970 * 1000, ble: sess)
+                        var orderNo = sess.orderNo
+                        if orderNo.isEmpty {
+                            // 个别设备费率响应不带订单号：开阀成功后向服务端查一次当前订单
+                            let cur = QizhiAPI.queryUsing(s, sn: device.sn)
+                            if cur.isOwner { orderNo = cur.orderNo }
+                        }
+                        registerActiveOrder(device, order: orderNo, at: Date().timeIntervalSince1970 * 1000, ble: sess)
                         status = "已通过蓝牙流程确认开阀"
                     case .notBleDevice:
                         status = "此设备不包含水控蓝牙服务"
