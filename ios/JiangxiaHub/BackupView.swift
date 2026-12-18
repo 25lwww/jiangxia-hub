@@ -384,23 +384,36 @@ struct BackupPanel: View {
 
     private func startExport() {
         let plannedParts = parts
-        let pwd = exportPwd
-        let plan = store.plan
-        DispatchQueue.global(qos: .userInitiated).async {
-            let cookies: [[String: Any]] = plannedParts.contains("credentials") ? BackupCredentials.collectWebCookies() : []
-            let payload = buildBackupPayload(plan, parts: plannedParts, webCookies: cookies)
-            do {
-                let data = try BackupCrypto.exportEnvelope(payload: payload, password: pwd, sections: Array(plannedParts))
+        // Cookie 收集（WKHTTPCookieStore 的回调是异步的）放到后台等；
+        // 其余 payload 构造 + 加密 + UI 状态更新全部回到主线程同步执行（与 0.3.5 相同路径）。
+        if plannedParts.contains("credentials") {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let cookies = BackupCredentials.collectWebCookies()
                 DispatchQueue.main.async {
-                    let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
-                    exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
-                    exportDoc = BackupFile(data: data)
-                    sheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showExporter = true }
+                    self.performExport(parts: plannedParts, cookies: cookies)
                 }
-            } catch {
-                DispatchQueue.main.async { message = error.localizedDescription }
             }
+        } else {
+            performExport(parts: plannedParts, cookies: [])
+        }
+    }
+
+    private func performExport(parts plannedParts: Set<String>, cookies: [[String: Any]]) {
+        do {
+            let payload = buildBackupPayload(store.plan, parts: plannedParts, webCookies: cookies)
+            // JSONSerialization 遇到不支持的类型会抛 NSException（Swift 无法 catch，直接闪退），先校验
+            guard JSONSerialization.isValidJSONObject(payload) else {
+                message = "备份数据包含不支持的类型，导出已取消"
+                return
+            }
+            let data = try BackupCrypto.exportEnvelope(payload: payload, password: exportPwd, sections: Array(plannedParts))
+            let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
+            exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
+            exportDoc = BackupFile(data: data)
+            sheet = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showExporter = true }
+        } catch {
+            message = error.localizedDescription
         }
     }
 
