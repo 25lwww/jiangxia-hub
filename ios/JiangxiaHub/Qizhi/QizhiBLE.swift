@@ -276,8 +276,23 @@ extension QzBLE: CBCentralManagerDelegate, CBPeripheralDelegate {
             connectSem?.signal()
             return
         }
-        guard let service = peripheral.services?.first(where: { $0.uuid == QzBLE.serviceUUID }),
-              let notify = service.characteristics?.first(where: { $0.uuid == QzBLE.notifyUUID }),
+        guard let service = peripheral.services?.first(where: { $0.uuid == QzBLE.serviceUUID }) else {
+            sawNoService = true
+            connectOutcome = .noService
+            connectSem?.signal()
+            return
+        }
+        // CBService 的 characteristics 在 discoverServices 之后仍为空，必须先 discoverCharacteristics
+        peripheral.discoverCharacteristics([QzBLE.notifyUUID, QzBLE.writeUUID], for: service)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error = error {
+            connectOutcome = .failed("特征发现失败：\(error.localizedDescription)")
+            connectSem?.signal()
+            return
+        }
+        guard let notify = service.characteristics?.first(where: { $0.uuid == QzBLE.notifyUUID }),
               let write = service.characteristics?.first(where: { $0.uuid == QzBLE.writeUUID }) else {
             sawNoService = true
             connectOutcome = .noService

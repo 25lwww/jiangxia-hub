@@ -166,6 +166,14 @@ enum QizhiAPI {
         return "\(v)"
     }
 
+    /// 布尔字段兼容：Bool / NSNumber / "1" / "true"
+    static func flag(_ v: Any?) -> Bool {
+        if let b = v as? Bool { return b }
+        if let n = v as? NSNumber { return n.boolValue }
+        if let s = v as? String { return s == "1" || s.lowercased() == "true" }
+        return false
+    }
+
     private static func asInt(_ v: Any?) -> Int {
         if let n = v as? Int { return n }
         if let d = v as? Double { return Int(d) }

@@ -273,11 +273,17 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                     }
                     return@launch
                 }
+                if(device.smallTypeId==1){status="该设备仅支持蓝牙直连，请切换回蓝牙通道后再开始";return@launch}
                 val pre=withContext(Dispatchers.IO){runCatching{QizhiClient.currentOrder(s,device.sn)}}.getOrNull()
-                if(pre?.ok!=true||pre.data==null){status="无法确认设备空闲，未发送开水请求";return@launch}
-                val occupied=pre.data.optString("orderNo","");val owner=pre.data.optBoolean("isOwner",false)
-                if(occupied.isNotBlank()){
-                    if(owner){registerActiveOrder(device,occupied,System.currentTimeMillis());status="已恢复本人进行中的订单"}
+                if(pre==null){status="无法确认设备空闲，未发送开水请求";return@launch}
+                // 对齐 LinYu 判定：success 且无订单数据视为空闲；errorCode 307 或有 orderNo 视为占用
+                val data=pre.data
+                val occupied=data?.optString("orderNo","").orEmpty()
+                val inUse=pre.code==307||occupied.isNotBlank()
+                if(!pre.ok&&!inUse){status="无法确认设备空闲，未发送开水请求";return@launch}
+                if(inUse){
+                    val owner=data?.optBoolean("isOwner",false)==true
+                    if(owner&&occupied.isNotBlank()){registerActiveOrder(device,occupied,System.currentTimeMillis());status="已恢复本人进行中的订单"}
                     else status="设备正由其他账户使用，未发送开水请求"
                     return@launch
                 }
@@ -456,7 +462,7 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                         if(expandedFound==dev.mac){
                             DeviceBlock(dev,fg,secondary,busy,elapsed,
                                 onFavorite={setFavoriteState(dev,!dev.favourite);status=if(!dev.favourite)"已加入常用设备" else "已移出常用设备"},
-                                onToggleChannel={val currentlyBle=dev.isBle!=false;val next=!currentlyBle;setDevice(dev.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"},
+                                onToggleChannel={val currentlyBle=dev.isBle!=false;val next=!currentlyBle;if(!next&&dev.smallTypeId==1){status="该设备仅支持蓝牙直连，不能切换到云端"}else{setDevice(dev.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"}},
                                 onStart={requestStart(dev)},
                                 onStop={stopUsage(dev)})
                         }
@@ -471,7 +477,7 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                 QzCard(surface){
                     DeviceBlock(device,fg,secondary,busy,elapsed,
                         onFavorite={setFavoriteState(device,!device.favourite);status=if(!device.favourite)"已加入常用设备" else "已移出常用设备"},
-                        onToggleChannel={val currentlyBle=device.isBle!=false;val next=!currentlyBle;setDevice(device.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"},
+                        onToggleChannel={val currentlyBle=device.isBle!=false;val next=!currentlyBle;if(!next&&device.smallTypeId==1){status="该设备仅支持蓝牙直连，不能切换到云端"}else{setDevice(device.copy(isBle=next));status=if(next)"已切换为蓝牙直连" else "已切换为云端"}},
                         onStart={requestStart(device)},
                         onStop={stopUsage(device)})
                 }

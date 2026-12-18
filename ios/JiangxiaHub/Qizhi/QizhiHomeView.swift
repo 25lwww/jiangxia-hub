@@ -629,6 +629,10 @@ struct QizhiHomeView: View {
     private func toggleChannel(_ device: QzWaterDevice) {
         var d = device
         let currentlyBle = d.isBle != false
+        if currentlyBle && d.smallTypeId == 1 {
+            status = "该设备仅支持蓝牙直连，不能切换到云端"
+            return
+        }
         d.isBle = !currentlyBle
         if let idx = devices.firstIndex(where: { $0.mac == device.mac }) { devices[idx] = d }
         status = d.isBle == true ? "已切换为蓝牙直连" : "已切换为云端"
@@ -695,19 +699,26 @@ struct QizhiHomeView: View {
                 }
                 return
             }
-            // 云端通道
+            // 云端通道：对齐 LinYu 的判定——success && data == nil 视为空闲可开；
+            // errorCode 307 或有 orderNo 视为占用；其余失败才是无法确认。
+            if device.smallTypeId == 1 {
+                DispatchQueue.main.async { busy = false; status = "该设备仅支持蓝牙直连，请切换回蓝牙通道后再开始" }
+                return
+            }
             let pre = QizhiAPI.currentOrder(s, sn: device.sn)
-            guard pre.ok, let data = pre.data else {
+            let data = pre.data
+            let occupiedOrder = QizhiAPI.str(data?["orderNo"])
+            let inUse = pre.code == 307 || !occupiedOrder.isEmpty
+            if !pre.ok && !inUse {
                 DispatchQueue.main.async { busy = false; status = "无法确认设备空闲，未发送开水请求" }
                 return
             }
-            let occupied = QizhiAPI.str(data["orderNo"])
-            let owner = (data["isOwner"] as? Bool) ?? false
-            if !occupied.isEmpty {
+            if inUse {
                 DispatchQueue.main.async {
                     busy = false
-                    if owner {
-                        registerActiveOrder(device, order: occupied, at: Date().timeIntervalSince1970 * 1000)
+                    let owner = QizhiAPI.flag(data?["isOwner"])
+                    if owner && !occupiedOrder.isEmpty {
+                        registerActiveOrder(device, order: occupiedOrder, at: Date().timeIntervalSince1970 * 1000)
                         status = "已恢复本人进行中的订单"
                     } else { status = "设备正由其他账户使用，未发送开水请求" }
                 }
