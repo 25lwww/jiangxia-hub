@@ -356,7 +356,7 @@ struct QizhiHomeView: View {
         busy = true
         QizhiAPI.run { QizhiAPI.wallet(s) } completion: { r in
             busy = false
-            wallet = (r.data?["money"] as? String) ?? ""
+            wallet = QizhiAPI.str(r.data?["money"])
             status = r.message
         }
     }
@@ -630,7 +630,7 @@ struct QizhiHomeView: View {
                 DispatchQueue.main.async { busy = false; status = "无法确认设备空闲，未发送开水请求" }
                 return
             }
-            let occupied = (data["orderNo"] as? String) ?? ""
+            let occupied = QizhiAPI.str(data["orderNo"])
             let owner = (data["isOwner"] as? Bool) ?? false
             if !occupied.isEmpty {
                 DispatchQueue.main.async {
@@ -651,11 +651,12 @@ struct QizhiHomeView: View {
             for _ in 0..<8 {
                 Thread.sleep(forTimeInterval: 0.9)
                 let check = QizhiAPI.startResult(s, sn: device.sn)
-                if check.ok, let d = check.data,
-                   let no = d["orderNo"] as? String, !no.isEmpty,
-                   (d["deviceSnCode"] as? String) == device.sn {
-                    confirmedOrder = no
-                    break
+                if check.ok, let d = check.data {
+                    let no = QizhiAPI.str(d["orderNo"])
+                    if !no.isEmpty, QizhiAPI.str(d["deviceSnCode"]) == device.sn {
+                        confirmedOrder = no
+                        break
+                    }
                 }
             }
             DispatchQueue.main.async {
@@ -682,7 +683,7 @@ struct QizhiHomeView: View {
                     switch res {
                     case .closed(let api):
                         clearActiveOrder(device)
-                        let money = (api?.data?["upMoney"] as? String) ?? ""
+                        let money = QizhiAPI.str(api?.data?["upMoney"])
                         status = "蓝牙用水已结束并完成结算" + (money.isEmpty ? "" : " · 消费 ¥\(money)")
                     case .settledPending(let m):
                         registerPending(orderNo: ble.orderNo, device: device, startedAtMs: startSnapshot)
@@ -695,7 +696,7 @@ struct QizhiHomeView: View {
                 return
             }
             let pre = QizhiAPI.currentOrder(s, sn: device.sn)
-            let order = (pre.data?["orderNo"] as? String) ?? ""
+            let order = QizhiAPI.str(pre.data?["orderNo"])
             let isOwner = (pre.data?["isOwner"] as? Bool) ?? false
             guard pre.ok, isOwner, order == device.activeOrder else {
                 DispatchQueue.main.async { busy = false; status = "无法确认订单仍归属当前账户，未发送关水请求" }
@@ -711,7 +712,7 @@ struct QizhiHomeView: View {
                 Thread.sleep(forTimeInterval: 1.5)
                 let check = QizhiAPI.currentOrder(s, sn: device.sn)
                 if check.ok, let data = check.data {
-                    let current = (data["orderNo"] as? String) ?? ""
+                    let current = QizhiAPI.str(data["orderNo"])
                     let stillOwner = (data["isOwner"] as? Bool) ?? false
                     if current.isEmpty || current != device.activeOrder {
                         let result = QizhiAPI.consumeResult(s, sn: device.sn, order: device.activeOrder)

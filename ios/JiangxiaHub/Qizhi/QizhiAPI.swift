@@ -157,6 +157,15 @@ enum QizhiAPI {
         s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
     }
 
+    /// 服务端部分字段（userId/accountId/projectId/金额/单号等）有时返回 JSON 数字，
+    /// 统一转成字符串；JSON null 与字面量 "null" 视为空串。对齐 Android JSONObject.optString。
+    static func str(_ v: Any?) -> String {
+        guard let v = v, !(v is NSNull) else { return "" }
+        if let s = v as? String { return s == "null" ? "" : s }
+        if let n = v as? NSNumber { return n.stringValue }
+        return "\(v)"
+    }
+
     private static func asInt(_ v: Any?) -> Int {
         if let n = v as? Int { return n }
         if let d = v as? Double { return Int(d) }
@@ -210,7 +219,8 @@ enum QizhiAPI {
     private static func parseResult(_ j: [String: Any]) -> QzApiResult {
         let code = asInt(j["errorCode"])
         let ok = (j["success"] as? Bool ?? asBool(j["success"])) && code == 0
-        let message = (j["errorMessage"] as? String) ?? (ok ? "成功" : "接口请求失败")
+        let msg = str(j["errorMessage"])
+        let message = msg.isEmpty ? (ok ? "成功" : "接口请求失败") : msg
         return QzApiResult(ok: ok, message: message, data: j["data"] as? [String: Any], code: code)
     }
 
@@ -229,18 +239,21 @@ enum QizhiAPI {
         let j = request(path: "/user/registerAndLogin", method: "POST",
                         fields: [("telephone", phone), ("smsCode", code), ("type", "5"), ("phoneSystem", "ios"), ("version", version)])
         guard let data = j["data"] as? [String: Any] else {
-            return (nil, (j["errorMessage"] as? String) ?? "登录失败")
+            let m = str(j["errorMessage"])
+            return (nil, m.isEmpty ? "登录失败" : m)
         }
-        let account = (data["userAccount"] as? [String: Any]) ?? [:]
+        var account = (data["userAccount"] as? [String: Any]) ?? [:]
+        if account.isEmpty, let arr = data["userAccount"] as? [[String: Any]], let first = arr.first { account = first }
         let session = QzSession(telephone: phone,
-                                loginCode: (data["loginCode"] as? String) ?? "",
-                                userId: (data["userId"] as? String) ?? "",
-                                accountId: (account["accountId"] as? String) ?? "",
-                                projectId: (account["projectId"] as? String) ?? "",
-                                userName: (account["name"] as? String) ?? "")
+                                loginCode: str(data["loginCode"]),
+                                userId: str(data["userId"]),
+                                accountId: str(account["accountId"]),
+                                projectId: str(account["projectId"]),
+                                userName: str(account["name"]))
         let success = asBool(j["success"])
         if !success || session.loginCode.isEmpty || session.userId.isEmpty || session.accountId.isEmpty || session.projectId.isEmpty {
-            return (nil, (j["errorMessage"] as? String) ?? "登录响应缺少账户或项目字段，请稍后重试")
+            let m = str(j["errorMessage"])
+            return (nil, (!success && !m.isEmpty) ? m : "登录响应缺少账户或项目字段，请稍后重试")
         }
         return (session, "登录成功")
     }
@@ -260,15 +273,18 @@ enum QizhiAPI {
             if let str = v as? String { return str == "1" || str.lowercased() == "true" }
             return nil
         }
-        let info = QzDeviceInfo(id: (d["deviceId"] as? String) ?? "",
-                                name: (d["deviceName"] as? String) ?? "热水设备",
-                                sn: (d["snCode"] as? String) ?? "",
-                                mac: (d["macAddress"] as? String) ?? mac,
-                                withhold: (d["withholdMoney"] as? String) ?? "",
+        let nameStr = str(d["deviceName"])
+        let macStr = str(d["macAddress"])
+        let projStr = str(d["projectId"])
+        let info = QzDeviceInfo(id: str(d["deviceId"]),
+                                name: nameStr.isEmpty ? "热水设备" : nameStr,
+                                sn: str(d["snCode"]),
+                                mac: macStr.isEmpty ? mac : macStr,
+                                withhold: str(d["withholdMoney"]),
                                 online: asInt(d["onlineStatusId"]),
                                 bigTypeId: asInt(d["bigTypeId"]),
                                 smallTypeId: asInt(d["smallTypeId"]),
-                                projectId: (d["projectId"] as? String) ?? s.projectId,
+                                projectId: projStr.isEmpty ? s.projectId : projStr,
                                 isBle: isBle)
         return (api, info)
     }
@@ -303,7 +319,7 @@ enum QizhiAPI {
                         fields: authFields(s) + [("xfModel", "0"), ("snCode", sn)])
         let data = j["data"] as? [String: Any]
         let code = asInt(j["errorCode"])
-        let order = (data?["orderNo"] as? String) ?? ""
+        let order = str(data?["orderNo"])
         let ok = (asBool(j["success"]) || code == 307) && !(code == 307 && order.isEmpty)
         return QzOrderQuery(apiOk: ok, orderNo: order,
                             isOwner: asBool(data?["isOwner"]), errorCode: code)
@@ -320,9 +336,9 @@ enum QizhiAPI {
         let j = request(path: "/order/downRate/bluetooth/rateOrder", method: "POST", fields: fields)
         let d = j["data"] as? [String: Any]
         let rate = d.map {
-            QzBleRate(downData: ($0["downData"] as? String) ?? "",
-                      consumeDate: ($0["consumeDate"] as? String) ?? "",
-                      orderNo: ($0["orderNo"] as? String) ?? "")
+            QzBleRate(downData: str($0["downData"]),
+                      consumeDate: str($0["consumeDate"]),
+                      orderNo: str($0["orderNo"]))
         }
         return (parseResult(j), rate)
     }
@@ -346,10 +362,10 @@ enum QizhiAPI {
         var rows: [QzBill] = []
         for item in raw {
             let b = (item["consumeBillDTO"] as? [String: Any]) ?? item
-            rows.append(QzBill(orderId: (b["orderId"] as? String) ?? "",
-                               date: (b["consumeDate"] as? String) ?? "",
-                               money: (b["consumeMoney"] as? String) ?? "",
-                               description: (b["description"] as? String) ?? ""))
+            rows.append(QzBill(orderId: str(b["orderId"]),
+                               date: str(b["consumeDate"]),
+                               money: str(b["consumeMoney"]),
+                               description: str(b["description"])))
         }
         return (api, rows)
     }
