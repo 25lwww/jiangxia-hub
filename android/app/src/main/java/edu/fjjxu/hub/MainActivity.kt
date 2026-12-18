@@ -523,7 +523,24 @@ class MainActivity:ComponentActivity(){
   Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","permissions"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("权限设置",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it){ensureNotificationPermission(activity);ensureExactAlarmPermission(activity)}}
-   SettingSwitch("上课提醒",plan.start,fg){update(plan.copy(start=it))};SettingSwitch("下课提醒",plan.end,fg){update(plan.copy(end=it))}
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Text("上课提前提醒",Modifier.width(86.dp),fontSize=13.sp,color=fg)
+    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+     val startVal=if(plan.start)plan.minutes.coerceAtLeast(0) else -1
+     listOf("关闭" to -1,"立即" to 0,"5分" to 5,"10分" to 10,"15分" to 15,"20分" to 20,"30分" to 30).forEach{(label,v)->
+      FilterChip(startVal==v,{if(v<0)update(plan.copy(start=false)) else update(plan.copy(start=true,minutes=v))},label={Text(label,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))
+     }
+    }
+   }
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Text("下课提醒",Modifier.width(86.dp),fontSize=13.sp,color=fg)
+    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+     val endVal=if(plan.end)plan.endMinutes.coerceAtLeast(0) else -1
+     listOf("关闭" to -1,"立即" to 0,"5分" to 5,"10分" to 10,"15分" to 15,"20分" to 20,"30分" to 30).forEach{(label,v)->
+      FilterChip(endVal==v,{if(v<0)update(plan.copy(end=false)) else update(plan.copy(end=true,endMinutes=v))},label={Text(label,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))
+     }
+    }
+   }
    SettingSwitch("前晚汇总",plan.summary,fg){update(plan.copy(summary=it));if(it)ensureNotificationPermission(activity)}
    Row(verticalAlignment=Alignment.CenterVertically){
     Text("汇总时间",Modifier.weight(1f),fontSize=13.sp,color=fg)
@@ -532,7 +549,6 @@ class MainActivity:ComponentActivity(){
      android.app.TimePickerDialog(activity,{_,h,m->update(plan.copy(summaryTime=String.format(Locale.CHINA,"%02d:%02d",h,m)))},hh,mm,true).show()
     },enabled=plan.enabled&&plan.summary){Text(plan.summaryTime,fontSize=13.sp)}
    }
-    Row(verticalAlignment=Alignment.CenterVertically){Text("提前",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf(5,10,15,30).forEach{FilterChip(plan.minutes==it,{update(plan.copy(minutes=it))},label={Text("${it}分",maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
     Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("强","中","弱").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i));Toast.makeText(activity,when(i){0->"强：响铃、震动、锁屏、横幅、桌面角标";1->"中：震动、锁屏、横幅";else->"弱：静音、锁屏、横幅"},Toast.LENGTH_SHORT).show()},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={
      ensureNotificationPermission(activity)

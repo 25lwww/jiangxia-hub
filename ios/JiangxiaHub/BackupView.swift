@@ -451,7 +451,7 @@ private let backupParts: [(String, String, String)] = [
 ]
 
 private let backupSettingKeys = [
-    "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
+    "enabled", "strong", "start", "end", "minutes", "endMinutes", "sound", "weekend", "theme",
     "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 ]
 

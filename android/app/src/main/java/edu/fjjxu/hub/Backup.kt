@@ -96,7 +96,7 @@ private fun restoreCredentials(c: Context, payload: JSONObject) {
 }
 
 private val SETTING_KEYS = listOf(
-    "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
+    "enabled", "strong", "start", "end", "minutes", "endMinutes", "sound", "weekend", "theme",
     "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 )
 

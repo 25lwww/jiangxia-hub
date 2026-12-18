@@ -85,19 +85,26 @@ struct MeView: View {
                     Toggle(isOn: bind(\.enabled)) {
                         Text("课程提醒").font(.system(size: 13)).foregroundColor(palette.fg)
                     }
-                    Toggle(isOn: bind(\.start)) {
-                        Text("上课提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                    HStack(spacing: 8) {
+                        Text("上课提前提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        ChipRow(options: [("关闭", -1), ("立即", 0), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("30分", 30)],
+                                selected: plan.start ? max(0, plan.minutes) : -1, palette: palette) { v in
+                            store.update { p in
+                                if v < 0 { p.start = false } else { p.start = true; p.minutes = v }
+                            }
+                        }
                     }
-                    Toggle(isOn: bind(\.end)) {
+                    HStack(spacing: 8) {
                         Text("下课提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        ChipRow(options: [("关闭", -1), ("立即", 0), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("30分", 30)],
+                                selected: plan.end ? max(0, plan.endMinutes) : -1, palette: palette) { v in
+                            store.update { p in
+                                if v < 0 { p.end = false } else { p.end = true; p.endMinutes = v }
+                            }
+                        }
                     }
                     Toggle(isOn: soundOn) {
                         Text("提示音").font(.system(size: 13)).foregroundColor(palette.fg)
-                    }
-                    HStack(spacing: 8) {
-                        Text("提前").font(.system(size: 13)).foregroundColor(palette.fg)
-                        ChipRow(options: [("5分", 5), ("10分", 10), ("15分", 15), ("30分", 30), ("60分", 60)],
-                                selected: plan.minutes, palette: palette) { v in store.update { $0.minutes = v } }
                     }
                     Toggle(isOn: bind(\.summary)) {
                         Text("前晚汇总").font(.system(size: 13)).foregroundColor(palette.fg)

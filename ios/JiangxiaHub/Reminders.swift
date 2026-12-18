@@ -10,6 +10,11 @@ struct ReminderItem: Equatable {
     let silent: Bool
 }
 
+private func reminderCnNum(_ n: Int) -> String {
+    let names = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三"]
+    return (n >= 0 && n < names.count) ? names[n] : String(n)
+}
+
 enum ReminderPlanner {
     static let maxPending = 64
     static let windowDays = 21
@@ -32,28 +37,31 @@ enum ReminderPlanner {
                 for l in term.on(d) {
                     let sMin = HubTimes.minutes(HubTimes.start(l.first))
                     let eMin = HubTimes.minutes(HubTimes.end(l.last))
-                    if plan.enabled {
-                        items.append(ReminderItem(
-                            id: "\(l.id)|\(ds)|pre",
-                            fire: HubDate.at(d, minutes: sMin - plan.minutes),
-                            title: "课前\(plan.minutes)分钟",
-                            body: "\(l.name) · \(l.room) · \(HubTimes.start(l.first))",
-                            silent: silent))
-                    }
+                    let courseText = "\(l.name)·\(l.room)·\(HubTimes.start(l.first))-\(HubTimes.end(l.last))"
+                    // 上课提前提醒：minutes 为提前分钟数，0 表示“立即”（准点上课提醒）
                     if plan.enabled && plan.start {
+                        let lead = max(0, plan.minutes)
+                        let title = lead > 0
+                            ? "上课提醒：距离第\(reminderCnNum(l.first))节上课还有\(lead)分钟"
+                            : "上课提醒：第\(reminderCnNum(l.first))节开始上课"
                         items.append(ReminderItem(
                             id: "\(l.id)|\(ds)|start",
-                            fire: HubDate.at(d, minutes: sMin),
-                            title: "\(l.name) · \(l.room)",
-                            body: "\(l.name) · \(l.room) · \(HubTimes.start(l.first))",
+                            fire: HubDate.at(d, minutes: sMin - lead),
+                            title: title,
+                            body: courseText,
                             silent: silent))
                     }
-                    if plan.end {
+                    // 下课提醒：endMinutes 为提前分钟数，0 表示“立即”（准点下课提醒）
+                    if plan.enabled && plan.end {
+                        let lead = max(0, plan.endMinutes)
+                        let title = lead > 0
+                            ? "下课提醒：距离第\(reminderCnNum(l.last))节下课还有\(lead)分钟"
+                            : "下课提醒：第\(reminderCnNum(l.last))节已下课，放松下眼睛吧"
                         items.append(ReminderItem(
                             id: "\(l.id)|\(ds)|end",
-                            fire: HubDate.at(d, minutes: eMin),
-                            title: "\(l.name) 下课",
-                            body: "\(l.name) · \(l.room) · \(HubTimes.end(l.last))",
+                            fire: HubDate.at(d, minutes: eMin - lead),
+                            title: title,
+                            body: courseText,
                             silent: silent))
                     }
                 }

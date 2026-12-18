@@ -278,6 +278,7 @@ struct Plan: Codable, Equatable {
     var start: Bool
     var end: Bool
     var minutes: Int
+    var endMinutes: Int
     var sound: Int
     var weekend: Bool
     var theme: Int
@@ -290,7 +291,7 @@ struct Plan: Codable, Equatable {
     var summaryTime: String
 
     init(terms: [Term] = [Term()], activeTerm: String = "", enabled: Bool = true, strong: Bool = false,
-         start: Bool = false, end: Bool = false, minutes: Int = 10, sound: Int = 0, weekend: Bool = true,
+         start: Bool = false, end: Bool = false, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
          theme: Int = 0, full: Bool = false, showOtherWeeks: Bool = false,
          commonServices: [String] = ["趣智校园", "快递取件", "乐校通"],
          homeGuides: [String] = ["map_1"], summary: Bool = true, summaryTime: String = "21:00") {
@@ -301,6 +302,7 @@ struct Plan: Codable, Equatable {
         self.start = start
         self.end = end
         self.minutes = minutes
+        self.endMinutes = endMinutes
         self.sound = sound
         self.weekend = weekend
         self.theme = theme
@@ -318,7 +320,7 @@ struct Plan: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case terms, activeTerm, enabled, strong, start, end, minutes, sound, weekend
+        case terms, activeTerm, enabled, strong, start, end, minutes, endMinutes, sound, weekend
         case theme, full, showOtherWeeks, commonServices, homeGuides, summary, summaryTime
     }
 
@@ -333,6 +335,7 @@ struct Plan: Codable, Equatable {
         start = try c.decodeIfPresent(Bool.self, forKey: .start) ?? false
         end = try c.decodeIfPresent(Bool.self, forKey: .end) ?? false
         minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? 10
+        endMinutes = try c.decodeIfPresent(Int.self, forKey: .endMinutes) ?? 0
         sound = try c.decodeIfPresent(Int.self, forKey: .sound) ?? 0
         weekend = try c.decodeIfPresent(Bool.self, forKey: .weekend) ?? true
         theme = try c.decodeIfPresent(Int.self, forKey: .theme) ?? 0
