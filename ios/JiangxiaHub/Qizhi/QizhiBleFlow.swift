@@ -210,7 +210,8 @@ enum QzBleFlow {
         }
         let back = BleFrame.fromHex(backHex)
         let (cleared, detail) = confirmCleanup(ble: ble, back: back, peripheralId: peripheralId)
-        return SettleOutcome(uploaded: true, cleared: cleared, message: detail)
+        let upInfo = "上传码\(upload.code)，clData长度\(clData.count)"
+        return SettleOutcome(uploaded: true, cleared: cleared, message: cleared ? detail : detail + "，\(upInfo)")
     }
 
     static func close(session: QzSession, bleSession s: QzBleSession) -> QzBleCloseResult {
@@ -295,7 +296,8 @@ enum QzBleFlow {
             if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
         let back = BleFrame.fromHex(backHex)
-        let (cleared, cleanupDetail) = confirmCleanup(ble: ble, back: back, peripheralId: pid)
+        let (cleared, rawDetail) = confirmCleanup(ble: ble, back: back, peripheralId: pid)
+        let cleanupDetail = cleared ? rawDetail : rawDetail + "，上传码\(upload.code)，clData长度\(clData.count)"
         ble.disconnect()
         QizhiStore.clearBleSession(session)
         if !cleared { return .settledPending("账单已结清，但设备清理未确认（\(cleanupDetail)），请靠近设备再点一次") }

@@ -220,8 +220,10 @@ enum KlcxkjCrypto {
     private static func aesEcbDecrypt(_ data: [UInt8]) -> [UInt8]? {
         var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128)
         var outLen = 0
+        // 必须显式指定 ECB：CommonCrypto 默认是 CBC（options=0），
+        // Android 端用的是 AES/ECB/NoPadding，两边必须一致，否则 clData 解不出来。
         let status = CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES),
-                             CCOptions(0), key, key.count, nil,
+                             CCOptions(kCCOptionECBMode), key, key.count, nil,
                              data, data.count, &out, out.count, &outLen)
         guard status == kCCSuccess else { return nil }
         return Array(out.prefix(outLen))
