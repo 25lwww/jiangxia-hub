@@ -122,6 +122,8 @@ final class ScheduleTests: XCTestCase {
         p.terms = [Term(title: "测试", start: "2026-02-23", count: 25, lessons: lessons)]
         p.activeTerm = "测试"
         p.summary = false
+        p.start = true
+        p.minutes = 15
         let now = day("2026-02-23").addingTimeInterval(7 * 3600)
         let items = ReminderPlanner.build(plan: p, now: now)
         XCTAssertLessThanOrEqual(items.count, ReminderPlanner.maxPending)
@@ -130,9 +132,9 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(items.map { $0.fire }, items.map { $0.fire }.sorted())
         // 全部晚于 now
         XCTAssertTrue(items.allSatisfy { $0.fire > now })
-        // 第一条是当天第一节课的课前提醒
-        XCTAssertEqual(items.first?.id.hasSuffix("|pre"), true)
-        XCTAssertEqual(items.first?.title, "课前15分钟")
+        // 第一条是当天第一节课的上课提前提醒
+        XCTAssertEqual(items.first?.id.hasSuffix("|start"), true)
+        XCTAssertEqual(items.first?.title, "上课提醒：距离第一节上课还有15分钟")
     }
 
     func testSummaryReminder() {
