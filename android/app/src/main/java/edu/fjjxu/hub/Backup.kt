@@ -2,6 +2,7 @@ package edu.fjjxu.hub
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.CookieManager
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,8 +35,65 @@ private data class BackupPart(val key: String, val label: String, val desc: Stri
 private val BACKUP_PARTS = listOf(
     BackupPart("schedule", "课表与学期", "全部学期、课程、开学日期与当前学期"),
     BackupPart("settings", "设置与首页", "主题、提醒、常用服务、必备指南展示"),
-    BackupPart("qizhi", "趣智校园", "常用设备收藏")
+    BackupPart("qizhi", "趣智校园", "常用设备收藏"),
+    BackupPart("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页登录 Cookie。极敏感，默认不勾选")
 )
+
+private val WEB_COOKIE_URLS = listOf(
+    "https://authserver.fjjxu.edu.cn/",
+    "https://jwxt.fjjxu.edu.cn/",
+    "https://ehall.fjjxu.edu.cn/",
+    "https://www.fjjxu.edu.cn/"
+)
+
+/** 收集教务/统一身份认证等内置 WebView 的 Cookie（同名/同域，url+path 足够恢复） */
+private fun collectWebCookies(c: Context): JSONArray {
+    val out = JSONArray()
+    runCatching {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        for (url in WEB_COOKIE_URLS) {
+            val raw = runCatching { cm.getCookie(url) }.getOrNull().orEmpty()
+            if (raw.isBlank()) continue
+            val host = runCatching { Uri.parse(url).host }.getOrNull().orEmpty()
+            for (pair in raw.split(';')) {
+                val kv = pair.trim().split("=", limit = 2)
+                if (kv.size == 2 && kv[0].isNotBlank()) {
+                    out.put(JSONObject().put("url", url).put("name", kv[0]).put("value", kv[1])
+                        .put("domain", host).put("path", "/"))
+                }
+            }
+        }
+    }
+    return out
+}
+
+private fun restoreWebCookies(c: Context, arr: JSONArray) {
+    runCatching {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url")
+            val name = o.optString("name")
+            val value = o.optString("value")
+            if (url.isBlank() || name.isBlank()) continue
+            runCatching { cm.setCookie(url, "$name=$value; Path=/") }
+        }
+        cm.flush()
+    }
+}
+
+private fun restoreCredentials(c: Context, payload: JSONObject) {
+    payload.optJSONObject("qizhiSession")?.let { o ->
+        val s = QizhiClient.Session(o.optString("telephone"), o.optString("loginCode"), o.optString("userId"),
+            o.optString("accountId"), o.optString("projectId"), o.optString("userName"))
+        if (s.loginCode.isNotBlank() && s.userId.isNotBlank() && s.accountId.isNotBlank()) {
+            runCatching { QizhiClient.save(c, s) }
+        }
+    }
+    payload.optJSONArray("webCookies")?.let { restoreWebCookies(c, it) }
+}
 
 private val SETTING_KEYS = listOf(
     "enabled", "strong", "start", "end", "minutes", "sound", "weekend", "theme",
@@ -126,6 +184,15 @@ private fun buildPayload(c: Context, p: Plan, parts: Set<String>): JSONObject {
         val favs = s?.let { QizhiStore.favorites(c, it) } ?: emptyList()
         payload.put("qizhiFavorites", JSONArray(favs))
     }
+    if ("credentials" in parts) {
+        QizhiClient.saved(c)?.let { s ->
+            payload.put("qizhiSession", JSONObject()
+                .put("telephone", s.telephone).put("loginCode", s.loginCode)
+                .put("userId", s.userId).put("accountId", s.accountId)
+                .put("projectId", s.projectId).put("userName", s.userName))
+        }
+        payload.put("webCookies", collectWebCookies(c))
+    }
     return payload
 }
 
@@ -199,7 +266,7 @@ private fun partsSummary(parts: Collection<String>): String =
 fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: androidx.compose.ui.graphics.Color, surface: androidx.compose.ui.graphics.Color, apply: (Plan) -> Unit) {
     val c = LocalContext.current
     var showParts by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(BACKUP_PARTS.map { it.key }.toSet()) }
+    var selected by remember { mutableStateOf(BACKUP_PARTS.map { it.key }.filter { it != "credentials" }.toSet()) }
     var exportPass by remember { mutableStateOf<String?>(null) }
     var importBytes by remember { mutableStateOf<ByteArray?>(null) }
     var importPass by remember { mutableStateOf<String?>(null) }
@@ -257,6 +324,9 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                             Column {
                                 Text(part.label, fontSize = 14.sp)
                                 Text(part.desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (part.key == "credentials") {
+                                    Text("⚠ 此操作较危险，涉及敏感内容（登录凭证与 Cookie），泄露可能导致账号被他人使用或隐私外泄。请确认风险后再勾选。", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -341,18 +411,23 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                     Text("本地：$localTerms 个学期 / $localLessons 门课程\n备份：$backupTerms 个学期 / $backupLessons 门课程", fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
                     Text("覆盖：用备份替换本地课表与设置。\n合并：保留本地其他学期，同名学期采用备份；设置保留本地；常用设备收藏取并集。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (payload.has("qizhiSession") || payload.has("webCookies")) {
+                        Text("⚠ 此备份包含账号与登录信息（敏感内容）：导入后将恢复趣智校园登录会话并写入网页 Cookie，覆盖本机对应登录状态。", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             confirmButton = {
                 Row {
                     TextButton(onClick = {
                         apply(applyOverwrite(p, payload))
+                        restoreCredentials(c, payload)
                         restoreQizhiFavorites(c, payload, true)
                         pendingPayload = null
                         message = "导入完成（覆盖）"
                     }) { Text("覆盖") }
                     TextButton(onClick = {
                         apply(applyMerge(p, payload))
+                        restoreCredentials(c, payload)
                         restoreQizhiFavorites(c, payload, false)
                         pendingPayload = null
                         message = "导入完成（合并）"

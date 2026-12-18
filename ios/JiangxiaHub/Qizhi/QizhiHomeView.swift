@@ -6,6 +6,8 @@ struct QzFoundDevice: Identifiable {
     let id: UUID
     let name: String
     let rssi: Int
+    /// BLE 广播里的制造商/服务数据（iOS 拿不到广播 MAC，从中提取候选 MAC）
+    var adv: [UInt8] = []
 }
 
 private let qzCountdownChoices: [(String, Int)] = [("1分", 1), ("2分", 2), ("5分", 5), ("8分", 8), ("10分", 10)]
@@ -167,7 +169,10 @@ struct QizhiHomeView: View {
         let sorted = found.sorted { $0.rssi > $1.rssi }
         return VStack(alignment: .leading, spacing: 6) {
             Text("附近设备").font(.system(size: 14, weight: .semibold)).foregroundColor(palette.fg)
-            ForEach(sorted) { f in
+            Text("提示：信号 dBm 数值越接近 0 信号越强，说明设备距离你的手机越近（例如 -50 dBm 比 -80 dBm 更强）。")
+                .font(.system(size: 11)).foregroundColor(palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(sorted.enumerated()), id: \.element.id) { idx, f in
                 if let dev = devices.first(where: { $0.peripheralId == f.id.uuidString }) {
                     Button(action: { expandedFound = expandedFound == f.id.uuidString ? nil : f.id.uuidString }) {
                         HStack {
@@ -176,6 +181,12 @@ struct QizhiHomeView: View {
                                 Text("信号 \(f.rssi) dBm").font(.system(size: 11)).foregroundColor(palette.secondary)
                             }
                             Spacer()
+                            if idx == 0 {
+                                Text("（推荐）该设备信号最强，最有可能是你要用的设备")
+                                    .font(.system(size: 10)).foregroundColor(palette.accent)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: 140)
+                            }
                             if dev.favourite { Text("★").font(.system(size: 12)).foregroundColor(palette.accent) }
                         }
                         .padding(.vertical, 4)
@@ -192,6 +203,12 @@ struct QizhiHomeView: View {
                                 Text("信号 \(f.rssi) dBm").font(.system(size: 11)).foregroundColor(palette.secondary)
                             }
                             Spacer()
+                            if idx == 0 {
+                                Text("（推荐）该设备信号最强，最有可能是你要用的设备")
+                                    .font(.system(size: 10)).foregroundColor(palette.accent)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: 140)
+                            }
                             if busy { Text("识别中…").font(.system(size: 12)).foregroundColor(palette.secondary) }
                         }
                         .padding(.vertical, 4)
@@ -385,43 +402,97 @@ struct QizhiHomeView: View {
             ble.disconnect()
             DispatchQueue.main.async {
                 scanning = false
-                found = list.map { QzFoundDevice(id: $0.id, name: $0.name, rssi: $0.rssi) }
+                found = list.map { QzFoundDevice(id: $0.id, name: $0.name, rssi: $0.rssi, adv: $0.adv) }
                 status = list.isEmpty ? "扫描结束，未发现趣智校园热水器" : "扫描结束，发现 \(list.count) 台设备"
                 if !found.isEmpty { hydrateFound() }
             }
         }
     }
 
-    private func hydrateDevice(_ f: QzFoundDevice, session s: QzSession) -> QzWaterDevice? {
+    private func hydrateDevice(_ f: QzFoundDevice, session s: QzSession) -> (QzWaterDevice?, String) {
+        var candidates: [String] = []
+        var seen = Set<String>()
+        func addCandidate(_ raw: String) {
+            guard let canon = MacFormat.normalize(raw) else { return }
+            var variants = MacFormat.lookupVariants(canon)
+            variants.append(canon)
+            variants.append(canon.lowercased())
+            for v in variants {
+                let key = v.uppercased()
+                if seen.insert(key).inserted { candidates.append(v) }
+            }
+        }
+        // 设备名 / 广播数据里的 MAC 候选（例如 KLCXKJ-Water,W,<MAC> 或 AA:BB:.. 形式）
+        for c in QzBleFlow.asciiMacs(f.name) { addCandidate(c) }
+        for c in QzBleFlow.macCandidates(from: f.adv) { addCandidate(c) }
+
+        // 连接设备读取状态帧，帧里可能自报 MAC（官方 iOS 客户端走的路）
         let ble = QzBLE()
         let conn = ble.connect(identifier: f.id)
-        if case .failed = conn { ble.disconnect(); return nil }
-        let payload = ble.queryRaw()
-        ble.disconnect()
-        guard let payload = payload else { return nil }
-        // iOS 拿不到广播 MAC：从状态帧里试候选 MAC，命中哪个就用哪个查台账
-        var resolved: QzDeviceInfo?
-        var ledger = ""
-        for cand in QzBleFlow.macCandidates(from: payload) + MacFormat.lookupVariants(f.name) {
-            let (api, info) = QizhiAPI.fullDeviceByMac(s, mac: cand)
-            if api.ok, let info = info, !info.sn.isEmpty { resolved = info; ledger = cand; break }
+        var connectNote = ""
+        switch conn {
+        case .failed(let reason):
+            connectNote = "蓝牙连接失败：\(reason)"
+        default:
+            if let payload = ble.queryRaw() {
+                for c in QzBleFlow.macCandidates(from: payload) { addCandidate(c) }
+            } else if candidates.isEmpty {
+                connectNote = "设备无应答（未读到状态帧）"
+            }
+            ble.disconnect()
         }
-        guard let info = resolved else { return nil }
+        guard !candidates.isEmpty else {
+            return (nil, connectNote.isEmpty ? "未找到设备 MAC 候选" : connectNote)
+        }
+
+        let resolved = resolveDeviceInfo(session: s, candidates: candidates)
+        guard let info = resolved.0 else {
+            return (nil, "设备信息查询失败（候选 MAC 未命中台账）")
+        }
+        let ledger = resolved.1
         QizhiStore.rememberPeripheral(peripheralId: f.id.uuidString, mac: ledger)
-        let existing = QizhiStore.favorites(s).first { ($0["snCode"] as? String) == info.sn }
+        let existing = QizhiStore.favorites(s).first { QizhiAPI.str($0["snCode"]) == info.sn }
         let order = QizhiAPI.queryUsing(s, sn: info.sn)
-        var device = QzWaterDevice(name: info.name, mac: ledger, sn: info.sn, id: info.id,
+        if !order.apiOk { return (nil, "订单状态查询失败") }
+        if !order.orderNo.isEmpty && !order.isOwner { return (nil, "设备正由其他账户使用") }
+        let device = QzWaterDevice(name: info.name, mac: ledger, sn: info.sn, id: info.id,
                                    projectId: info.projectId, smallTypeId: info.smallTypeId,
                                    bigTypeId: info.bigTypeId, isBle: info.isBle ?? true,
-                                   favourite: existing != nil, ledgerMac: ledger,
-                                   peripheralId: f.id.uuidString)
-        if order.apiOk {
-            if order.orderNo.isEmpty || order.isOwner {
-                device.activeOrder = order.isOwner ? order.orderNo : ""
-                device.owner = !order.orderNo.isEmpty && order.isOwner
-            } else { return nil }
+                                   favourite: existing != nil,
+                                   activeOrder: order.isOwner ? order.orderNo : "",
+                                   owner: !order.orderNo.isEmpty && order.isOwner,
+                                   ledgerMac: ledger, peripheralId: f.id.uuidString)
+        if !order.orderNo.isEmpty && order.isOwner {
+            QizhiStore.rememberPeripheral(peripheralId: f.id.uuidString, mac: ledger)
         }
-        return device
+        return (device, "")
+    }
+
+    /// 并发（最多 4 路）用候选 MAC 查设备信息，命中即停
+    private func resolveDeviceInfo(session s: QzSession, candidates: [String]) -> (QzDeviceInfo?, String) {
+        let lock = NSLock()
+        var resolved: QzDeviceInfo?
+        var ledger = ""
+        let group = DispatchGroup()
+        let sem = DispatchSemaphore(value: 4)
+        let queue = DispatchQueue(label: "edu.fjjxu.hub.qizhi.lookup", attributes: .concurrent)
+        for cand in candidates {
+            sem.wait()
+            group.enter()
+            queue.async {
+                defer { sem.signal(); group.leave() }
+                lock.lock(); let done = resolved != nil; lock.unlock()
+                if done { return }
+                let (api, info) = QizhiAPI.fullDeviceByMac(s, mac: cand)
+                if api.ok, let info = info, !info.sn.isEmpty {
+                    lock.lock()
+                    if resolved == nil { resolved = info; ledger = cand }
+                    lock.unlock()
+                }
+            }
+        }
+        group.wait()
+        return (resolved, ledger)
     }
 
     private func inspectFound(_ f: QzFoundDevice) {
@@ -429,11 +500,11 @@ struct QizhiHomeView: View {
         busy = true
         status = "正在核验设备与订单状态…"
         DispatchQueue.global(qos: .userInitiated).async {
-            let device = hydrateDevice(f, session: s)
+            let (device, reason) = hydrateDevice(f, session: s)
             DispatchQueue.main.async {
                 busy = false
                 guard let device = device else {
-                    status = "未能核验设备信息/订单状态，暂不加入可控设备"
+                    status = reason.isEmpty ? "未能核验设备信息/订单状态，暂不加入可控设备" : "未能核验设备信息/订单状态，暂不加入可控设备（\(reason)）"
                     return
                 }
                 if !devices.contains(where: { $0.mac == device.mac }) { devices.append(device) }
@@ -457,7 +528,7 @@ struct QizhiHomeView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             for f in list {
                 if known.contains(f.id.uuidString) { continue }
-                if let device = hydrateDevice(f, session: s) {
+                if let device = hydrateDevice(f, session: s).0 {
                     DispatchQueue.main.async {
                         if !devices.contains(where: { $0.mac == device.mac }) { devices.append(device) }
                     }

@@ -37,7 +37,7 @@ final class QzBLE: NSObject {
     private var rxBuf: [UInt8] = []
 
     private var scanning = false
-    private var found: [(id: UUID, name: String, rssi: Int)] = []
+    private var found: [(id: UUID, name: String, rssi: Int, adv: [UInt8])] = []
     private let foundLock = NSLock()
 
     override init() {
@@ -47,7 +47,7 @@ final class QzBLE: NSObject {
 
     // MARK: - 扫描
 
-    func scan(timeout: TimeInterval, onFound: @escaping (UUID, String, Int) -> Void) -> [(id: UUID, name: String, rssi: Int)] {
+    func scan(timeout: TimeInterval, onFound: @escaping (UUID, String, Int) -> Void) -> [(id: UUID, name: String, rssi: Int, adv: [UInt8])] {
         guard ensurePowered() else { return [] }
         foundLock.lock(); found = []; foundLock.unlock()
         scanning = true
@@ -236,12 +236,19 @@ extension QzBLE: CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
         guard name.uppercased().contains("KLCXKJ-WATER") else { return }
         let rssi = RSSI.intValue
+        // iOS 拿不到广播地址；设备有时会把 MAC 放在制造商数据/服务数据里，全部收集起来作为候选
+        var advBytes: [UInt8] = []
+        if let md = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data { advBytes.append(contentsOf: [UInt8](md)) }
+        if let sd = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] {
+            for v in sd.values { advBytes.append(contentsOf: [UInt8](v)) }
+        }
         foundLock.lock()
         if let idx = found.firstIndex(where: { $0.id == peripheral.identifier }) {
             found[idx].rssi = rssi
             found[idx].name = name
+            if !advBytes.isEmpty { found[idx].adv = advBytes }
         } else {
-            found.append((peripheral.identifier, name, rssi))
+            found.append((id: peripheral.identifier, name: name, rssi: rssi, adv: advBytes))
         }
         foundLock.unlock()
     }

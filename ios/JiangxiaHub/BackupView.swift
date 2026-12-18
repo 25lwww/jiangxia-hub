@@ -261,6 +261,11 @@ struct BackupPanel: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(part.1).font(.system(size: 14)).foregroundColor(palette.fg)
                                 Text(part.2).font(.system(size: 11)).foregroundColor(palette.secondary)
+                                if part.0 == "credentials" {
+                                    Text("⚠ 此操作较危险，涉及敏感内容（登录凭证与 Cookie），泄露可能导致账号被他人使用或隐私外泄。请确认风险后再勾选。")
+                                        .font(.system(size: 11)).foregroundColor(.red)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                             Spacer()
                         }
@@ -293,18 +298,8 @@ struct BackupPanel: View {
                     Button("取消") { sheet = nil }.foregroundColor(palette.secondary)
                     Spacer()
                     Button("加密并导出") {
-                        do {
-                            guard exportPwd.count >= 8 else { message = "备份密码至少8位"; return }
-                            let data = try BackupCrypto.exportEnvelope(payload: buildBackupPayload(store.plan, parts: parts),
-                                                                       password: exportPwd, sections: Array(parts))
-                            let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
-                            exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
-                            exportDoc = BackupFile(data: data)
-                            sheet = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showExporter = true }
-                        } catch {
-                            message = error.localizedDescription
-                        }
+                        guard exportPwd.count >= 8 else { message = "备份密码至少8位"; return }
+                        startExport()
                     }
                     .foregroundColor(palette.accent)
                 }
@@ -350,6 +345,10 @@ struct BackupPanel: View {
                     .font(.system(size: 13)).foregroundColor(palette.fg)
                 Text("覆盖：用备份替换本地课表与设置。\n合并：保留本地其他学期，同名学期采用备份；设置保留本地；常用设备收藏取并集。")
                     .font(.system(size: 12)).foregroundColor(palette.secondary)
+                if let p = payload, p["qizhiSession"] != nil || p["webCookies"] != nil {
+                    Text("⚠ 此备份包含账号与登录信息（敏感内容）：导入后将恢复趣智校园登录会话并写入网页 Cookie，覆盖本机对应登录状态。")
+                        .font(.system(size: 12)).foregroundColor(.red)
+                }
                 Spacer()
                 HStack(spacing: 16) {
                     Button("取消") { sheet = nil }.foregroundColor(palette.secondary)
@@ -357,6 +356,7 @@ struct BackupPanel: View {
                     Button("合并") {
                         guard let payload = payload else { sheet = nil; return }
                         store.replace(applyMergePayload(store.plan, payload: payload))
+                        applyCredentials(payload)
                         applyQizhiFavorites(payload, overwrite: false)
                         sheet = nil
                         message = "导入完成（合并）"
@@ -365,6 +365,7 @@ struct BackupPanel: View {
                     Button("覆盖") {
                         guard let payload = payload else { sheet = nil; return }
                         store.replace(applyOverwritePayload(store.plan, payload: payload))
+                        applyCredentials(payload)
                         applyQizhiFavorites(payload, overwrite: true)
                         sheet = nil
                         message = "导入完成（覆盖）"
@@ -379,6 +380,45 @@ struct BackupPanel: View {
 
     private func togglePart(_ key: String) {
         if parts.contains(key) { parts.remove(key) } else { parts.insert(key) }
+    }
+
+    private func startExport() {
+        let plannedParts = parts
+        let pwd = exportPwd
+        let plan = store.plan
+        DispatchQueue.global(qos: .userInitiated).async {
+            let cookies: [[String: Any]] = plannedParts.contains("credentials") ? BackupCredentials.collectWebCookies() : []
+            let payload = buildBackupPayload(plan, parts: plannedParts, webCookies: cookies)
+            do {
+                let data = try BackupCrypto.exportEnvelope(payload: payload, password: pwd, sections: Array(plannedParts))
+                DispatchQueue.main.async {
+                    let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
+                    exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
+                    exportDoc = BackupFile(data: data)
+                    sheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showExporter = true }
+                }
+            } catch {
+                DispatchQueue.main.async { message = error.localizedDescription }
+            }
+        }
+    }
+
+    private func applyCredentials(_ payload: [String: Any]) {
+        if let o = payload["qizhiSession"] as? [String: Any] {
+            let s = QzSession(telephone: QizhiAPI.str(o["telephone"]),
+                              loginCode: QizhiAPI.str(o["loginCode"]),
+                              userId: QizhiAPI.str(o["userId"]),
+                              accountId: QizhiAPI.str(o["accountId"]),
+                              projectId: QizhiAPI.str(o["projectId"]),
+                              userName: QizhiAPI.str(o["userName"]))
+            if !s.loginCode.isEmpty && !s.userId.isEmpty && !s.accountId.isEmpty {
+                _ = QizhiAPI.saveSession(s)
+            }
+        }
+        if let cookies = payload["webCookies"] as? [[String: Any]] {
+            BackupCredentials.restoreWebCookies(cookies)
+        }
     }
 
     private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
@@ -406,7 +446,8 @@ enum BackupSheet: Identifiable {
 private let backupParts: [(String, String, String)] = [
     ("schedule", "课表与学期", "全部学期、课程、开学日期与当前学期"),
     ("settings", "设置与首页", "主题、提醒、常用服务、必备指南展示"),
-    ("qizhi", "趣智校园", "常用设备收藏")
+    ("qizhi", "趣智校园", "常用设备收藏"),
+    ("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页登录 Cookie。极敏感，默认不勾选")
 ]
 
 private let backupSettingKeys = [
@@ -418,7 +459,7 @@ private func partsSummary(_ parts: Set<String>) -> String {
     backupParts.filter { parts.contains($0.0) }.map { $0.1 }.joined(separator: "、")
 }
 
-private func buildBackupPayload(_ plan: Plan, parts: Set<String>) -> [String: Any] {
+private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[String: Any]] = []) -> [String: Any] {
     var payload: [String: Any] = [:]
     let planObj = (try? JSONSerialization.jsonObject(with: Data(Plan.export(plan).utf8))) as? [String: Any] ?? [:]
     if parts.contains("schedule") {
@@ -433,6 +474,15 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>) -> [String: An
     if parts.contains("qizhi") {
         let favs = QizhiAPI.savedSession().map { QizhiStore.favorites($0) } ?? []
         payload["qizhiFavorites"] = favs
+    }
+    if parts.contains("credentials") {
+        if let s = QizhiAPI.savedSession() {
+            payload["qizhiSession"] = [
+                "telephone": s.telephone, "loginCode": s.loginCode, "userId": s.userId,
+                "accountId": s.accountId, "projectId": s.projectId, "userName": s.userName
+            ]
+        }
+        payload["webCookies"] = webCookies
     }
     return payload
 }

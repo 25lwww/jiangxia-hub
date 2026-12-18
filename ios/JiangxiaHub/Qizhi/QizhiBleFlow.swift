@@ -17,16 +17,45 @@ enum QzBleCloseResult {
 }
 
 enum QzBleFlow {
-    /// 从状态帧里找出可能表示设备 MAC 的 6 字节窗口（iOS 拿不到广播地址，连上后按候选人查台账）
+    /// 从状态帧/广播数据里找出可能表示设备 MAC 的候选：
+    /// 6 字节窗口（正序与逆序）+ ASCII 文本里的 12 位十六进制 MAC（支持 AA:BB:.. 形式）
     static func macCandidates(from payload: [UInt8]) -> [String] {
-        guard payload.count >= 8 else { return [] }
+        guard payload.count >= 6 else { return [] }
         var out: [String] = []
         var seen = Set<String>()
+        func add(_ raw: String) {
+            guard let canon = MacFormat.normalize(raw) else { return }
+            if seen.insert(canon).inserted { out.append(canon) }
+        }
         for i in 0...(payload.count - 6) {
             let slice = Array(payload[i..<(i + 6)])
             if slice.allSatisfy({ $0 == 0 || $0 == 0xFF }) { continue }
-            let hex = BleFrame.toHex(slice).uppercased()
-            if seen.insert(hex).inserted { out.append(hex) }
+            add(BleFrame.toHex(slice))
+            add(BleFrame.toHex(slice.reversed()))
+        }
+        if let text = String(bytes: payload, encoding: .isoLatin1) {
+            for m in asciiMacs(text) { add(m) }
+        }
+        return out
+    }
+
+    /// 从设备名或 ASCII 文本中提取 12 位十六进制 MAC（允许冒号/横线分隔）
+    static func asciiMacs(_ text: String) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        let chars = Array(text)
+        var i = 0
+        while i < chars.count {
+            var j = i
+            var hex = ""
+            while j < chars.count {
+                let ch = chars[j]
+                if ch.isHexDigit { hex.append(ch); j += 1 }
+                else if ch == ":" || ch == "-" || ch == " " { j += 1 }
+                else { break }
+            }
+            if let canon = MacFormat.normalize(hex), seen.insert(canon).inserted { out.append(canon) }
+            i = max(j, i + 1)
         }
         return out
     }

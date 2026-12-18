@@ -438,16 +438,19 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
             }
             if(found.isNotEmpty())QzCard(surface){
                 Text("附近设备",style=MaterialTheme.typography.titleSmall,color=fg)
-                found.sortedByDescending{it.rssi}.forEach{f->
+                Text("提示：信号 dBm 数值越接近 0 信号越强，说明设备距离你的手机越近（例如 -50 dBm 比 -80 dBm 更强）。",fontSize=11.sp,color=secondary,lineHeight=15.sp,modifier=Modifier.padding(top=2.dp))
+                found.sortedByDescending{it.rssi}.forEachIndexed{idx,f->
                     val dev=devices.firstOrNull{it.mac==f.mac}
                     if(dev==null){
                         Row(Modifier.fillMaxWidth().clickable{inspectDevice(WaterDevice("热水器",f.mac,"","","",0,0,null),true)}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                             Column(Modifier.weight(1f)){Text("热水器",color=fg,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text("信号 ${f.rssi} dBm",color=secondary,fontSize=11.sp)}
+                            if(idx==0) Text("（推荐）该设备信号最强，最有可能是你要用的设备",fontSize=10.sp,color=MaterialTheme.colorScheme.primary,lineHeight=13.sp,modifier=Modifier.widthIn(max=150.dp).padding(start=6.dp),textAlign=androidx.compose.ui.text.style.TextAlign.End)
                             if(busy)Text("识别中…",color=secondary,fontSize=12.sp)
                         }
                     }else{
                         Row(Modifier.fillMaxWidth().clickable{expandedFound=if(expandedFound==dev.mac)null else dev.mac}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                             Column(Modifier.weight(1f)){Text(dev.name,color=fg,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text("信号 ${f.rssi} dBm",color=secondary,fontSize=11.sp)}
+                            if(idx==0) Text("（推荐）该设备信号最强，最有可能是你要用的设备",fontSize=10.sp,color=MaterialTheme.colorScheme.primary,lineHeight=13.sp,modifier=Modifier.widthIn(max=150.dp).padding(start=6.dp),textAlign=androidx.compose.ui.text.style.TextAlign.End)
                             if(dev.favourite)Text("★",color=MaterialTheme.colorScheme.primary,fontSize=12.sp)
                         }
                         if(expandedFound==dev.mac){
