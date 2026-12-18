@@ -117,6 +117,13 @@ struct ScheduleView: View {
             }
         }
         .onAppear { normalizeDate() }
+        // 从其他标签回到课表时自动回到本周、今天
+        .onChange(of: router.tab) { tab in
+            if tab == 1 {
+                date = HubDate.today
+                normalizeDate()
+            }
+        }
     }
 
     // MARK: 头部

@@ -165,7 +165,7 @@ class MainActivity:ComponentActivity(){
  fun openShortcut(name:String){
   when(name){
    "趣智校园","快递取件"->{subOrigin=if(section=="生活")"生活" else "首页";section=name}
-   "生活","我的","课表"->section=name
+   "生活","我的","课表"->{if(name=="课表")date=LocalDate.now();section=name}
    "教务系统","网上办事大厅"->openJwxtTool(activity,name)
    "宿舍购电","故障报修"->Toast.makeText(activity,LifeLinks.openInWechatWeb(activity,LifeLinks.JDY),Toast.LENGTH_LONG).show()
    "乐校通"->LifeLinks.jumpLexiaotong(activity)
@@ -216,7 +216,7 @@ class MainActivity:ComponentActivity(){
    ){
     listOf("首页","课表","生活","我的").forEach { item ->
      val icon=when(item){"首页"->"home";"课表"->"calendar";"生活"->"life";"工具"->"tools";else->"person"}
-     NavigationBarItem(selected=section==item,onClick={section=item},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
+     NavigationBarItem(selected=section==item,onClick={if(item=="课表")date=LocalDate.now();section=item},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
     }
    }
   }){padding->
