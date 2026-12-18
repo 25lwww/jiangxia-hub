@@ -86,7 +86,7 @@ enum QzBleFlow {
             }
             if !outcome.cleared {
                 ble.disconnect()
-                return .failed("账单已结清，设备清理未确认，请靠近后重试")
+                return .failed("账单已结清，设备清理未确认（\(outcome.message)），请靠近后重试")
             }
             ble.disconnect()
             return .failed("上笔账单已结清，请重新点一次「开始用水」")
@@ -142,23 +142,42 @@ enum QzBleFlow {
     }
 
     /// 写回 0x86 后确认设备记录已清（state==0）。
-    /// 设备在写回后可能短暂断开/重启：查询失败时重连再查，避免把已清理误判为未确认。
-    private static func confirmCleanup(ble: QzBLE, back: [UInt8]?, peripheralId: UUID?) -> Bool {
+    /// 设备在写回后可能短暂断开/重启或同连接状态滞后：多次查询，仍不行则断开重连再查/补写回，并带诊断信息。
+    private static func confirmCleanup(ble: QzBLE, back: [UInt8]?, peripheralId: UUID?) -> (Bool, String) {
         var wrote = false
-        for attempt in 0..<3 {
-            if !wrote, let b = back, !b.isEmpty { wrote = ble.writeBack(b) }
-            var st = ble.query(timeout: 4)
-            if st == nil, let pid = peripheralId {
-                Thread.sleep(forTimeInterval: 0.5)
-                if case .ready = ble.connect(identifier: pid) {
-                    if !wrote, let b = back, !b.isEmpty { wrote = ble.writeBack(b) }
-                    st = ble.query(timeout: 4)
-                }
+        var lastState = "状态查询无应答"
+        func readState() -> Int? {
+            if let st = ble.query(timeout: 4) {
+                lastState = "state=\(st.state)"
+                return st.state
             }
-            if st?.state == 0 { return true }
+            return nil
+        }
+        if let b = back, !b.isEmpty { wrote = ble.writeBack(b) }
+        Thread.sleep(forTimeInterval: 0.4)
+        for attempt in 0..<3 {
+            if readState() == 0 { return (true, "已清理") }
             if attempt < 2 { Thread.sleep(forTimeInterval: 0.5) }
         }
-        return false
+        // 同一连接状态滞后或写回后断连：断开重连复查；写回没应答的话重连后补一次
+        if let pid = peripheralId {
+            ble.disconnect()
+            Thread.sleep(forTimeInterval: 0.6)
+            if case .ready = ble.connect(identifier: pid) {
+                if !wrote, let b = back, !b.isEmpty {
+                    wrote = ble.writeBack(b)
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+                for attempt in 0..<2 {
+                    if readState() == 0 { return (true, "已清理（重连后）") }
+                    if attempt < 1 { Thread.sleep(forTimeInterval: 0.5) }
+                }
+            } else {
+                lastState += "，重连失败"
+            }
+        }
+        let hasBack = (back?.isEmpty == false)
+        return (false, "写回\(wrote ? "已应答" : "未应答")，\(lastState)，写回数据\(hasBack ? "有" : "无")")
     }
 
     /// 补结算（对齐 LinYu settlePending）：0x85 采集 → 上传（xfData 小写签名）→ 解密 clData → 0x86 写回 → 复查 state==0
@@ -183,15 +202,15 @@ enum QzBleFlow {
             let suffix = upload.code != 0 ? "（错误码 \(upload.code)）" : ""
             return SettleOutcome(uploaded: false, cleared: false, message: base + suffix)
         }
-        let clData = (upload.data?["clData"] as? String) ?? ""
+        let clData = QizhiAPI.str(upload.data?["clData"])
         let plain = KlcxkjCrypto.decryptByAes(clData)
         var backHex = ""
         if let plain = plain {
             if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
         let back = BleFrame.fromHex(backHex)
-        let cleared = confirmCleanup(ble: ble, back: back, peripheralId: peripheralId)
-        return SettleOutcome(uploaded: true, cleared: cleared, message: "")
+        let (cleared, detail) = confirmCleanup(ble: ble, back: back, peripheralId: peripheralId)
+        return SettleOutcome(uploaded: true, cleared: cleared, message: detail)
     }
 
     static func close(session: QzSession, bleSession s: QzBleSession) -> QzBleCloseResult {
@@ -269,17 +288,17 @@ enum QzBleFlow {
             let tail = upload.code == 266 ? "已关闭，金额稍后到账（账单有延迟）" : "已关闭，金额稍后到账（账单有延迟，错误码 \(upload.code)）"
             return .settledPending(tail)
         }
-        let clData = (upload.data?["clData"] as? String) ?? ""
+        let clData = QizhiAPI.str(upload.data?["clData"])
         let plain = KlcxkjCrypto.decryptByAes(clData)
         var backHex = ""
         if let plain = plain {
             if let dash = plain.firstIndex(of: "-") { backHex = String(plain[plain.index(after: dash)...]) } else { backHex = plain }
         }
         let back = BleFrame.fromHex(backHex)
-        let cleared = confirmCleanup(ble: ble, back: back, peripheralId: pid)
+        let (cleared, cleanupDetail) = confirmCleanup(ble: ble, back: back, peripheralId: pid)
         ble.disconnect()
         QizhiStore.clearBleSession(session)
-        if !cleared { return .settledPending("账单已结清，但设备清理未确认，请靠近设备再点一次") }
+        if !cleared { return .settledPending("账单已结清，但设备清理未确认（\(cleanupDetail)），请靠近设备再点一次") }
         return .closed(upload)
     }
 }
