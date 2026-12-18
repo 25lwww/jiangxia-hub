@@ -10,6 +10,7 @@ import java.util.Locale
 class Alerts: BroadcastReceiver() {
  override fun onReceive(context: Context, intent: Intent) {
   if(intent.action=="edu.fjjxu.hub.ALERT.REPLAN"){reschedule(context);refreshWidgets(context);return}
+  if(intent.action=="edu.fjjxu.hub.ALERT.KEEPALIVE"){KeepAliveService.updateNotification(context);return}
   val title=intent.getStringExtra("title")?:"课程提醒"
   val body=intent.getStringExtra("body")?:"课程即将开始"
   val day=intent.getStringExtra("date")?:LocalDate.now().toString()

@@ -18,6 +18,7 @@ class KeepAliveService:Service(){
   running=true
   ensureChannel(this)
   startForeground(NOTIFY_ID,buildNotification(this))
+  scheduleNextRefresh(this)
  }
 
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
@@ -40,13 +41,15 @@ class KeepAliveService:Service(){
    val stop=PendingIntent.getService(c,1,Intent(c,KeepAliveService::class.java).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    val lessons=runCatching{PlanStore.load(c).on(java.time.LocalDate.now())}.getOrDefault(emptyList())
    val now=java.time.LocalTime.now()
+   // 按每节课的「结束时间」判断：最后一节课进行中仍算剩余（还剩 1 节课），
+   // 直到下课时间过了才显示“课都上完了”。
    val text=when{
     lessons.isEmpty()->"今天没有课，时间由你把握"
     else->{
      val remaining=lessons.count{ l->
       runCatching{
-       val raw=times.getOrElse(l.first-1){times.last()}
-       java.time.LocalTime.parse(raw.substringBefore('-')).isAfter(now)
+       val raw=times.getOrElse(l.last-1){times.last()}
+       java.time.LocalTime.parse(raw.substringAfter('-')).isAfter(now)
       }.getOrDefault(false)
      }
      when{ remaining<=0->"课都上完了，好好休息一下吧"; else->"还剩 $remaining 节课" }
@@ -71,6 +74,32 @@ class KeepAliveService:Service(){
    runCatching{
     ensureChannel(c)
     c.getSystemService(NotificationManager::class.java).notify(NOTIFY_ID,buildNotification(c))
+   }
+   scheduleNextRefresh(c)
+  }
+
+  /** 在下一节课的结束时间点提醒自己刷新常驻通知（无需轮询，全天次数很少）。 */
+  private fun scheduleNextRefresh(c:Context){
+   runCatching{
+    val plan=PlanStore.load(c)
+    val now=java.time.LocalTime.now()
+    val today=java.time.LocalDate.now()
+    val nextEnd=plan.on(today).mapNotNull{l->
+     val raw=times.getOrElse(l.last-1){times.last()}
+     runCatching{java.time.LocalTime.parse(raw.substringAfter('-'))}.getOrNull()
+    }.filter{it.isAfter(now)}.minOrNull()?:return
+    val at=today.atTime(nextEnd).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.KEEPALIVE")
+    val pi=PendingIntent.getBroadcast(c,0x4A584A,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val am=c.getSystemService(AlarmManager::class.java)
+    val canExact=Build.VERSION.SDK_INT<31||am.canScheduleExactAlarms()
+    try{
+     if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
+     else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
+     else am.set(AlarmManager.RTC_WAKEUP,at,pi)
+    }catch(_:SecurityException){
+     try{ if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi) else am.set(AlarmManager.RTC_WAKEUP,at,pi) }catch(_:Exception){}
+    }
    }
   }
 
@@ -99,6 +128,11 @@ class KeepAliveService:Service(){
 
   fun stop(c:Context){
    setEnabled(c,false)
+   runCatching{
+    val am=c.getSystemService(AlarmManager::class.java)
+    val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.KEEPALIVE")
+    PendingIntent.getBroadcast(c,0x4A584A,intent,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let{am.cancel(it)}
+   }
    runCatching{c.stopService(Intent(c,KeepAliveService::class.java))}
   }
  }
