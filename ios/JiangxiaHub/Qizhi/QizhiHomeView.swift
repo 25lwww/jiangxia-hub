@@ -251,10 +251,16 @@ struct QizhiHomeView: View {
         .cornerRadius(22)
     }
 
+    /// 是否处于“用水中”：有订单号，或本机存在与该设备匹配的蓝牙会话（个别设备费率响应不带订单号）
+    private func isInUse(_ device: QzWaterDevice) -> Bool {
+        if !device.activeOrder.isEmpty { return true }
+        if let s = session, let ble = QizhiStore.bleSession(s), ble.sn == device.sn { return true }
+        return false
+    }
+
     private func deviceCard(_ device: QzWaterDevice) -> some View {
         // 蓝牙开阀成功后会话已落盘；即便服务端暂未返回订单号，也视为“用水中”，显示结束用水
-        let bleActive = session.flatMap { QizhiStore.bleSession($0) }?.sn == device.sn
-        let inUse = !device.activeOrder.isEmpty || bleActive
+        let inUse = isInUse(device)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -303,7 +309,7 @@ struct QizhiHomeView: View {
             refreshWallet()
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            guard let device = activeDevice, !device.activeOrder.isEmpty, startedAt > 0 else { return }
+            guard let device = activeDevice, isInUse(device), startedAt > 0 else { return }
             elapsed = max(0, Date().timeIntervalSince1970 - startedAt / 1000)
         }
         reconcilePending()
