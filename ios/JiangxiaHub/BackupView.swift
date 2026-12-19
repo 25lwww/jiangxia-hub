@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import CryptoKit
 import CommonCrypto
@@ -175,10 +176,7 @@ struct BackupPanel: View {
     @State private var importPwd = ""
     @State private var importData: Data?
     @State private var payload: [String: Any]?
-    @State private var exportDoc: BackupFile?
-    @State private var showExporter = false
     @State private var showImporter = false
-    @State private var exportName = "jiangxia-hub-backup.json"
     @State private var message = ""
 
     private var palette: HubPalette { HubPalette.resolve(theme: store.plan.theme, scheme: scheme) }
@@ -221,14 +219,6 @@ struct BackupPanel: View {
         .cornerRadius(21)
         .sheet(item: $sheet) { item in
             sheetContent(item)
-        }
-        .fileExporter(isPresented: $showExporter, document: exportDoc, contentType: .json,
-                      defaultFilename: exportName) { result in
-            switch result {
-            case .success: message = "导出成功：\(partsSummary(parts))"
-            case .failure(let e): message = "导出失败：\(e.localizedDescription)"
-            }
-            exportDoc = nil
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .data, .item],
                       allowsMultipleSelection: false) { result in
@@ -408,10 +398,13 @@ struct BackupPanel: View {
             }
             let data = try BackupCrypto.exportEnvelope(payload: payload, password: exportPwd, sections: Array(plannedParts))
             let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
-            exportName = "jiangxia-hub-backup-\(f.string(from: Date())).json"
-            exportDoc = BackupFile(data: data)
+            let name = "jiangxia-hub-backup-\(f.string(from: Date())).json"
+            message = "已生成备份（\(partsSummary(plannedParts))），请选择保存位置"
             sheet = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showExporter = true }
+            // 用 UIKit 的文档选择器直接导出临时文件，避免 SwiftUI fileExporter 与 sheet 切换冲突崩溃
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                BackupExporter.present(data: data, filename: name)
+            }
         } catch {
             message = error.localizedDescription
         }
@@ -542,4 +535,21 @@ private func applyMergePayload(_ local: Plan, payload: [String: Any]) -> Plan {
     guard let data = try? JSONSerialization.data(withJSONObject: planObj),
           let parsed = try? Plan.decodeJSON(data), !parsed.terms.isEmpty else { return local }
     return parsed
+}
+
+enum BackupExporter {
+    static func present(data: Data, filename: String) {
+        DispatchQueue.main.async {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+            do { try data.write(to: url, options: .atomic) } catch { return }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+                  let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
+                  let root = window.rootViewController else { return }
+            var top = root
+            while let p = top.presentedViewController { top = p }
+            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+            top.present(picker, animated: true)
+        }
+    }
 }
