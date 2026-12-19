@@ -13,7 +13,7 @@
 
 - Android：下载 `JiangxiaHub-<版本>.apk` 直接安装（Android 8.0 及以上）
 - iOS：下载 `JiangxiaHub-<版本>.ipa`，需自签安装，步骤见 [iOS 安装与使用教程](docs/ios-install.md)
-- 测试设备：一加Ace6（Android 17/ColorOS 17）/iPhone 13 mini（iOS17.0.3）
+- 测试设备：一加Ace6（Android 17/ColorOS 17）/ iPhone 13 mini（iOS17.0.3）
 
 ## 项目简介
 
