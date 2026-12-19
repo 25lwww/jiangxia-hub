@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.5.4"
-    CURRENT_PROJECT_VERSION: "25"
+    MARKETING_VERSION: "0.5.5"
+    CURRENT_PROJECT_VERSION: "26"
     IPHONEOS_DEPLOYMENT_TARGET: "14.0"
 targets:
   JiangxiaHub:
@@ -48,6 +48,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - edu.fjjxu.hub.refresh
         ITSAppUsesNonExemptEncryption: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
   JiangxiaHubTests:
     type: bundle.unit-test
     platform: iOS

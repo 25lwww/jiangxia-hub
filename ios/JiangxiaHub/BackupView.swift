@@ -399,12 +399,13 @@ struct BackupPanel: View {
             let data = try BackupCrypto.exportEnvelope(payload: payload, password: exportPwd, sections: Array(plannedParts))
             let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
             let name = "jiangxia-hub-backup-\(f.string(from: Date())).json"
-            // 不先关闭 sheet：在当前 sheet 之上直接呈现系统文档选择器，
-            // 等用户选完保存位置/取消后再关闭 sheet，避免关闭 sheet 与呈现选择器的时序冲突（会崩溃或不显示）。
-            BackupExporter.shared.present(data: data, filename: name) {
-                self.sheet = nil
-                self.message = "导出完成：\(partsSummary(plannedParts))"
-            }
+            // 直接写入 App 的 Documents 目录（已在 Info.plist 开启 UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace）：
+            // 不经过任何系统文件选择器的模态呈现，避免与 SwiftUI sheet 冲突导致闪退。
+            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let url = dir.appendingPathComponent(name)
+            try data.write(to: url, options: .atomic)
+            sheet = nil
+            message = "导出完成（\(partsSummary(plannedParts))）：\(name) 已保存到「文件」App → 我的 iPhone → 江夏校园通"
         } catch {
             message = error.localizedDescription
         }
@@ -535,40 +536,4 @@ private func applyMergePayload(_ local: Plan, payload: [String: Any]) -> Plan {
     guard let data = try? JSONSerialization.data(withJSONObject: planObj),
           let parsed = try? Plan.decodeJSON(data), !parsed.terms.isEmpty else { return local }
     return parsed
-}
-
-final class BackupExporter: NSObject, UIDocumentPickerDelegate {
-    static let shared = BackupExporter()
-    private var onFinish: (() -> Void)?
-
-    func present(data: Data, filename: String, onFinish: (() -> Void)?) {
-        DispatchQueue.main.async {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-            do { try data.write(to: url, options: .atomic) } catch { return }
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
-                  let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
-                  let root = window.rootViewController else { return }
-            var top = root
-            while let p = top.presentedViewController { top = p }
-            self.onFinish = onFinish
-            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-            picker.delegate = self
-            top.present(picker, animated: true)
-        }
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        finish()
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finish()
-    }
-
-    private func finish() {
-        let cb = onFinish
-        onFinish = nil
-        DispatchQueue.main.async { cb?() }
-    }
 }
