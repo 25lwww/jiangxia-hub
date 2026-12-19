@@ -4,12 +4,12 @@ import WebKit
 /// 备份/恢复登录凭证（敏感）：趣智校园会话 + 内置 WebView（教务/统一身份认证等）的 Cookie。
 enum BackupCredentials {
     /// 读取 WKWebView 共享 Cookie 存储里与学校域名相关的 Cookie。
-    /// 内部用信号量等待异步回调，调用方不要在主线程阻塞等待（本函数由后台队列调用）。
-    static func collectWebCookies() -> [[String: Any]] {
+    /// WKWebsiteDataStore / WKHTTPCookieStore 是主线程 API，必须在主线程调用；
+    /// 结果通过回调返回，不用信号量阻塞（否则主线程回调会死锁或触发 WebKit 断言崩溃）。
+    static func collectWebCookies(completion: @escaping ([[String: Any]]) -> Void) {
         let store = WKWebsiteDataStore.default().httpCookieStore
-        let sem = DispatchSemaphore(value: 0)
-        var out: [[String: Any]] = []
         store.getAllCookies { cookies in
+            var out: [[String: Any]] = []
             for c in cookies where c.domain.contains("fjjxu.edu.cn") {
                 let host = c.domain.hasPrefix(".") ? String(c.domain.dropFirst()) : c.domain
                 let path = c.path.isEmpty ? "/" : c.path
@@ -25,10 +25,9 @@ enum BackupCredentials {
                 if let exp = c.expiresDate { e["expires"] = exp.timeIntervalSince1970 }
                 out.append(e)
             }
-            sem.signal()
+            let result = out
+            DispatchQueue.main.async { completion(result) }
         }
-        _ = sem.wait(timeout: .now() + 4)
-        return out
     }
 
     /// 恢复 Cookie（兼容双端写入的 {url,name,value,domain,path} 结构）。

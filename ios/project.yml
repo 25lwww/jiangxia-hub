@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.5.7"
-    CURRENT_PROJECT_VERSION: "28"
+    MARKETING_VERSION: "0.5.8"
+    CURRENT_PROJECT_VERSION: "29"
     IPHONEOS_DEPLOYMENT_TARGET: "14.0"
 targets:
   JiangxiaHub:

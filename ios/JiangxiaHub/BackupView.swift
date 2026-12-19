@@ -377,11 +377,9 @@ struct BackupPanel: View {
         // Cookie 收集（WKHTTPCookieStore 的回调是异步的）放到后台等；
         // 其余 payload 构造 + 加密 + UI 状态更新全部回到主线程同步执行（与 0.3.5 相同路径）。
         if plannedParts.contains("credentials") {
-            DispatchQueue.global(qos: .userInitiated).async {
-                let cookies = BackupCredentials.collectWebCookies()
-                DispatchQueue.main.async {
-                    self.performExport(parts: plannedParts, cookies: cookies)
-                }
+            // WKHTTPCookieStore 必须在主线程异步读取，读完后回主线程继续导出
+            BackupCredentials.collectWebCookies { cookies in
+                self.performExport(parts: plannedParts, cookies: cookies)
             }
         } else {
             performExport(parts: plannedParts, cookies: [])
