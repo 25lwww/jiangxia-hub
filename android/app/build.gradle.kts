@@ -12,8 +12,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 57
-        versionName = "0.5.6"
+        versionCode = 58
+        versionName = "0.5.7"
     }
     signingConfigs {
         create("hub") {

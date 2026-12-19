@@ -178,7 +178,6 @@ struct BackupPanel: View {
     @State private var payload: [String: Any]?
     @State private var showImporter = false
     @State private var message = ""
-    @State private var shareItem: BackupShareItem?
 
     private var palette: HubPalette { HubPalette.resolve(theme: store.plan.theme, scheme: scheme) }
 
@@ -297,13 +296,6 @@ struct BackupPanel: View {
             }
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(palette.bg.ignoresSafeArea())
-            .sheet(item: $shareItem) { item in
-                ShareSheet(items: [item.url]) {
-                    shareItem = nil
-                    sheet = nil
-                    message = "导出完成：\(item.url.lastPathComponent) 已保存，也可在「文件」App → 我的 iPhone → 江夏校园通 中查看"
-                }
-            }
 
         case .importPassword:
             VStack(alignment: .leading, spacing: 12) {
@@ -412,9 +404,8 @@ struct BackupPanel: View {
             let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             let url = dir.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
-            message = "已生成备份：\(name)（已保存到「文件」App → 我的 iPhone → 江夏校园通）"
-            // 在当前 sheet 上直接弹出系统共享面板（可保存到“文件”、发送给微信/QQ 等）
-            shareItem = BackupShareItem(url: url)
+            sheet = nil
+            message = "导出成功（\(partsSummary(plannedParts))）：\(name) 已保存到「文件」App → 我的 iPhone → 江夏校园通"
         } catch {
             message = error.localizedDescription
         }
@@ -545,24 +536,4 @@ private func applyMergePayload(_ local: Plan, payload: [String: Any]) -> Plan {
     guard let data = try? JSONSerialization.data(withJSONObject: planObj),
           let parsed = try? Plan.decodeJSON(data), !parsed.terms.isEmpty else { return local }
     return parsed
-}
-
-struct BackupShareItem: Identifiable {
-    let id = UUID()
-    let url: URL
-}
-
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    var onFinish: (() -> Void)? = nil
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        vc.completionWithItemsHandler = { _, _, _, _ in
-            DispatchQueue.main.async { onFinish?() }
-        }
-        return vc
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
