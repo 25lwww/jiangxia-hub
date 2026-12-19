@@ -49,7 +49,7 @@
 - 手机号短信验证码登录；
 - 余额、历史账单、常用设备收藏；
 - **附近设备**：扫描后自动识别并显示设备名；点击就地展开收藏 / 切换通道 / 开始用水；
-- **蓝牙水控**（LinYu 协议）：开阀前自动补结算设备遗留记录、关阀后采集结算并写回、断线重连复核；
+- **蓝牙水控**：开阀前自动补结算设备遗留记录、关阀后采集结算并写回、断线重连复核；
 - **超时关水**：1 / 2 / 5 / 8 / 10 分钟档位（默认 5 分钟），后台监控自动关阀；
 - 结算金额延迟时自动登记待对账，稍后自动核对并提示实际扣费；
 - 手机号脱敏、用户名空值显示「江夏学子」。
@@ -79,29 +79,7 @@
 
 ## 最近更新
 
-### v0.3.4
-- 双端新增「赞助」入口弹窗（微信 / 支付宝收款码，点击图片周边空白可关闭）；
-- 双端「检查更新」改为 GitHub Latest Release（Android 取 apk，iOS 取 ipa），Android 启动时自动检查；
-- Android 关于页 GitHub 仓库链接启用。
 
-### v0.3.3
-- 课表长按停课加入提示与撤销（双端）；Android 偏好设置 / iOS 课表单点直接编辑；
-- Android 加入「前晚汇总」开关与汇总时间设置；
-- iOS 修复必备指南仅校历有图的问题。
-
-### v0.3.2
-- 首页常用服务不再限制 6 个；补齐生活区 11 项可选；修正主题标签顺序；
-- 趣智校园附近设备自动识别名称并原地展开操作、手机号脱敏、清空按钮、超时关水档位；
-- 蓝牙水控流程对齐 LinYu（补结算、phoneSystem=ios / version=6.5.34 兼容、后台线程、266 处理、待对账）；
-- 双端「备份与恢复」改为勾选内容 + 密码加密 JSON + 覆盖/合并预览。
-
-### v0.3.1
-- Android 统一签名（`keystore/jiangxia-hub.jks`），构建产物稳定覆盖升级；
-- 双端课表卡片去掉了节次小字；Android 增加晚间课程汇总提醒。
-
-### v0.3.0
-- 首次加入 iOS 版（SwiftUI，最低 iOS 14），Android 与 iOS 同步版本号；
-- 单仓库包含 `android/` 与 `ios/` 两端源码，GitHub Actions 自动构建。
 
 ## 下载与安装
 
@@ -220,12 +198,12 @@ A：可以。新版导出的 `jxhub-backup` 加密 JSON 在 Android / iOS 均可
 
 ## 开源致谢
 
-- [CampusHub-User](https://github.com/qianyumeng0228/CampusHub-User)
-- [WUTer-pocket](https://github.com/adrian147258/WUTer-pocket)
+- [CampusHub-User](https://github.com/qianyumeng0228/CampusHub-User)（相关功能参考）
+- [WUTer-pocket](https://github.com/adrian147258/WUTer-pocket)（相关功能参考）
 - [LinYu](https://github.com/yehu-imei/linyu)（蓝牙水控协议、签名与流程的逆向成果）
 - [QuickJump](https://github.com/chuhe0719/QuickJump)（快递快捷跳转入口）
-- [GKD](https://github.com/gkd-kit/gkd)（后台常驻保活思路参考：specialUse 前台服务）
-- [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)
+- [GKD](https://github.com/gkd-kit/gkd)（后台常驻保活思路参考）
+- [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)（UI设计参考）
 
 ## 许可
 
