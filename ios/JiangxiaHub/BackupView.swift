@@ -399,11 +399,11 @@ struct BackupPanel: View {
             let data = try BackupCrypto.exportEnvelope(payload: payload, password: exportPwd, sections: Array(plannedParts))
             let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
             let name = "jiangxia-hub-backup-\(f.string(from: Date())).json"
-            message = "已生成备份（\(partsSummary(plannedParts))），请选择保存位置"
-            sheet = nil
-            // 用 UIKit 的文档选择器直接导出临时文件，避免 SwiftUI fileExporter 与 sheet 切换冲突崩溃
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                BackupExporter.present(data: data, filename: name)
+            // 不先关闭 sheet：在当前 sheet 之上直接呈现系统文档选择器，
+            // 等用户选完保存位置/取消后再关闭 sheet，避免关闭 sheet 与呈现选择器的时序冲突（会崩溃或不显示）。
+            BackupExporter.shared.present(data: data, filename: name) {
+                self.sheet = nil
+                self.message = "导出完成：\(partsSummary(plannedParts))"
             }
         } catch {
             message = error.localizedDescription
@@ -537,8 +537,11 @@ private func applyMergePayload(_ local: Plan, payload: [String: Any]) -> Plan {
     return parsed
 }
 
-enum BackupExporter {
-    static func present(data: Data, filename: String) {
+final class BackupExporter: NSObject, UIDocumentPickerDelegate {
+    static let shared = BackupExporter()
+    private var onFinish: (() -> Void)?
+
+    func present(data: Data, filename: String, onFinish: (() -> Void)?) {
         DispatchQueue.main.async {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
             do { try data.write(to: url, options: .atomic) } catch { return }
@@ -548,8 +551,24 @@ enum BackupExporter {
                   let root = window.rootViewController else { return }
             var top = root
             while let p = top.presentedViewController { top = p }
+            self.onFinish = onFinish
             let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+            picker.delegate = self
             top.present(picker, animated: true)
         }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish()
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish()
+    }
+
+    private func finish() {
+        let cb = onFinish
+        onFinish = nil
+        DispatchQueue.main.async { cb?() }
     }
 }
