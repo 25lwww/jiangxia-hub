@@ -105,30 +105,6 @@
 - 双端课表从其他页面切回时自动回到本周、今天；iOS 教务 WebView 支持 `window.open` / `target=_blank`（修复“个人课表查询”点击无反应）。
 - iOS 趣智校园登录字段兼容 JSON 数字（`str()`），修复登录成功却不跳转；附近设备核验支持广播数据/状态帧 MAC 候选并并发查询，新增信号强弱提示与最强设备推荐。
 
-### v0.3.4
-- 双端新增「赞助」入口弹窗（微信 / 支付宝收款码，点击图片周边空白可关闭）；
-- 双端「检查更新」改为 GitHub Latest Release（Android 取 apk，iOS 取 ipa），Android 启动时自动检查；
-- Android 关于页 GitHub 仓库链接启用。
-
-### v0.3.3
-- 课表长按停课加入提示与撤销（双端）；Android 偏好设置 / iOS 课表单点直接编辑；
-- Android 加入「前晚汇总」开关与汇总时间设置；
-- iOS 修复必备指南仅校历有图的问题。
-
-### v0.3.2
-- 首页常用服务不再限制 6 个；补齐生活区 11 项可选；修正主题标签顺序；
-- 趣智校园附近设备自动识别名称并原地展开操作、手机号脱敏、清空按钮、超时关水档位；
-- 蓝牙水控流程对齐 LinYu（补结算、phoneSystem=ios / version=6.5.34 兼容、后台线程、266 处理、待对账）；
-- 双端「备份与恢复」改为勾选内容 + 密码加密 JSON + 覆盖/合并预览。
-
-### v0.3.1
-- Android 统一签名（`keystore/jiangxia-hub.jks`），构建产物稳定覆盖升级；
-- 双端课表卡片去掉了节次小字；Android 增加晚间课程汇总提醒。
-
-### v0.3.0
-- 首次加入 iOS 版（SwiftUI，最低 iOS 14），Android 与 iOS 同步版本号；
-- 单仓库包含 `android/` 与 `ios/` 两端源码，GitHub Actions 自动构建。
-
 ## 下载与安装
 
 前往 [Releases 页面](https://github.com/25lwww/jiangxia-hub/releases/latest)，按平台下载：
