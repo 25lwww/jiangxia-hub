@@ -40,6 +40,8 @@ struct HubSheetView: View {
 
 final class HubRouter: ObservableObject {
     @Published var tab: Int = 0
+    @Published var focusLessonId: String?
+    @Published var focusDate: Date?
     @Published var sheet: HubSheet?
     @Published var toast: String?
     @Published var undo: UndoToast?

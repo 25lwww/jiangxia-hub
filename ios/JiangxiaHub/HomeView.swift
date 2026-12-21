@@ -93,10 +93,18 @@ struct HomeView: View {
     @EnvironmentObject var router: HubRouter
     @Environment(\.colorScheme) private var scheme
 
+    @ObservedObject private var xt = XtStoreIOS.shared
     @State private var quote = ""
     @State private var showShortcutEditor = false
     @State private var showGuidePicker = false
     @State private var zoomImage: GuideImage?
+    @State private var showXtLogin = false
+    @State private var xtDetail: XtNoticeIOS?
+    @State private var xtDetailIsHw = true
+    @State private var showXtManage = false
+    @State private var xtManageAll = false
+    @State private var xtUndoId: String?
+    @State private var xtUndoTitle = ""
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -106,6 +114,8 @@ struct HomeView: View {
         let month = HubDate.cal.component(.month, from: today)
         let dayOfMonth = HubDate.cal.component(.day, from: today)
         let weekday = HubDate.weekday(today)
+        let nowMin = HubTimes.minutes(HubTimes.text({ let c = HubDate.cal.dateComponents([.hour, .minute], from: Date()); return (c.hour ?? 0) * 60 + (c.minute ?? 0) }()))
+        let nextId = todayLessons.filter { HubTimes.minutes(HubTimes.start($0.first)) > nowMin }.sorted { $0.first < $1.first }.first?.id
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -132,7 +142,7 @@ struct HomeView: View {
                             .foregroundColor(palette.secondary)
                     }
                     ForEach(todayLessons, id: \.id) { l in
-                        Button(action: { router.tab = 1 }) {
+                        Button(action: { router.focusLessonId = l.id; router.focusDate = today; router.tab = 1 }) {
                             HStack(alignment: .top, spacing: 0) {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("\(l.first)-\(l.last)")
@@ -152,6 +162,9 @@ struct HomeView: View {
                                         .foregroundColor(palette.secondary)
                                 }
                                 Spacer()
+                                if l.id == nextId {
+                                    Text("下一节课").font(.system(size: 10, weight: .semibold)).foregroundColor(palette.accent)
+                                }
                             }
                             .padding(.vertical, 5)
                         }
@@ -169,6 +182,28 @@ struct HomeView: View {
                 serviceGrid(services: plan.commonServices, palette: palette)
 
                 Spacer().frame(height: 22)
+
+                Spacer().frame(height: 22)
+
+                SectionHeader(title: "学习通知", action: xt.loggedIn ? "管理" : "登录", onAction: {
+                    if xt.loggedIn { xtManageAll = false; showXtManage = true } else { showXtLogin = true }
+                }, palette: palette)
+                if let u = xtUndoId {
+                    HStack {
+                        Text("已归档：\(xtUndoTitle)").font(.system(size: 12)).foregroundColor(palette.fg).lineLimit(1)
+                        Spacer()
+                        Button("撤销") {
+                            if let id = xtUndoId {
+                                if xtDetailIsHw || true { xt.archivedIds.remove(id); xt.readIds.remove(id); xt.save() }
+                            }
+                            xtUndoId = nil
+                        }.font(.system(size: 12))
+                    }
+                }
+                let hwList = xt.notices.filter { ($0.category == "作业" || $0.category == "考试") && !xt.archivedIds.contains($0.id) }
+                XtRowIOS(label: ["作", "业"], items: hwList, palette: palette) { n in xtDetail = n; xtDetailIsHw = true }
+                let inboxList = xt.notices.filter { !xt.readIds.contains($0.id) && !xt.archivedIds.contains($0.id) }
+                XtRowIOS(label: ["收", "件", "箱"], items: inboxList, palette: palette) { n in xtDetail = n; xtDetailIsHw = false }
 
                 SectionHeader(title: "必备指南", action: "管理", onAction: { showGuidePicker = true }, palette: palette)
                 let homeGuides = plan.homeGuides.compactMap { GuideCatalog.byId($0) }
@@ -208,6 +243,27 @@ struct HomeView: View {
         .fullScreenCover(item: $zoomImage) { img in
             GuideZoomView(image: img)
         }
+        .sheet(isPresented: $showXtLogin) {
+            XuexitongLoginView {
+                Task { _ = await xt.refresh() }
+            }
+        }
+        .sheet(item: $xtDetail) { n in
+            XtDetailIOSView(notice: n, isHomework: xtDetailIsHw, onClose: { xtDetail = nil }, onArchive: {
+                xt.archivedIds.insert(n.id); xt.readIds.insert(n.id); xt.save()
+                xtUndoId = n.id; xtUndoTitle = n.title
+                xtDetail = nil
+            })
+        }
+        .sheet(isPresented: $showXtManage) {
+            XtManageIOSView(xt: xt, showAll: $xtManageAll, onLogout: {
+                xt.clearAll(); showXtManage = false
+            })
+        }
+        .onAppear {
+            xt.load()
+            if xt.loggedIn { Task { _ = await xt.refresh() } }
+        }
     }
 
     private func serviceGrid(services: [String], palette: HubPalette) -> some View {
@@ -236,6 +292,97 @@ struct HomeView: View {
                     if service == "乐校通" { router.sheet = .lexSettings }
                 })
             }
+        }
+    }
+}
+
+struct XtRowIOS: View {
+    let label: [String]
+    let items: [XtNoticeIOS]
+    let palette: HubPalette
+    let onTap: (XtNoticeIOS) -> Void
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            VStack(spacing: 2) { ForEach(label, id: \.self) { Text($0).font(.system(size: 14, weight: .bold)).foregroundColor(palette.fg) } }.frame(width: 32)
+            if items.isEmpty {
+                Text("暂无").font(.system(size: 12)).foregroundColor(palette.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(items) { n in
+                        Button(action: { onTap(n) }) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(n.category).font(.system(size: 10)).foregroundColor(palette.accent)
+                                Text(n.title).font(.system(size: 13, weight: .semibold)).foregroundColor(palette.fg).lineLimit(2)
+                                if !n.content.isEmpty { Text(String(n.content.prefix(60))).font(.system(size: 11)).foregroundColor(palette.secondary).lineLimit(2) }
+                                Spacer(minLength: 0)
+                            }.padding(10).frame(width: 200, height: 106, alignment: .topLeading)
+                            .background(palette.surface).cornerRadius(14)
+                        }.buttonStyle(PlainButtonStyle())
+                    }
+                }
+            }
+        }.padding(.vertical, 4)
+    }
+}
+
+struct XtDetailIOSView: View {
+    let notice: XtNoticeIOS
+    let isHomework: Bool
+    let onClose: () -> Void
+    let onArchive: () -> Void
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("\(notice.category) · \([notice.sender, notice.time].filter { !$0.isEmpty }.joined(separator: " · "))").font(.system(size: 12)).foregroundColor(.gray)
+                    if !notice.content.isEmpty { Text(notice.content).font(.system(size: 14)) }
+                }.padding(16)
+            }
+            .navigationTitle(notice.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarItems(leading: Button("关闭") { onClose() }, trailing: Button(isHomework ? "已完成" : "已读") { onArchive() })
+        }
+    }
+}
+
+struct XtManageIOSView: View {
+    @ObservedObject var xt: XtStoreIOS
+    @Binding var showAll: Bool
+    let onLogout: () -> Void
+    @Environment(\.presentationMode) private var mode
+    var archivedList: [XtNoticeIOS] { xt.notices.filter { xt.archivedIds.contains($0.id) } }
+    var body: some View {
+        NavigationView {
+            List {
+                Section("个人学习通信息") {
+                    Text("登录状态：已登录")
+                    Text("UID：\(xt.uid.isEmpty ? "（未获取到）" : xt.uid)")
+                    Text("通知缓存：\(xt.notices.count) 条（未读 \(xt.notices.filter { !xt.readIds.contains($0.id) && !xt.archivedIds.contains($0.id) }.count) / 归档 \(xt.archivedIds.count)）")
+                    if xt.lastSync > 0 {
+                        Text("上次同步：\(DateFormatter.localizedString(from: Date(timeIntervalSince1970: xt.lastSync), dateStyle: .short, timeStyle: .short))")
+                    }
+                }
+                Section("归档通知（最近 \(min(3, archivedList.count)) 条）") {
+                    ForEach(showAll ? archivedList : Array(archivedList.prefix(3))) { n in
+                        HStack {
+                            Text(n.title).font(.system(size: 12)).lineLimit(1)
+                            Spacer()
+                            Button("取消归档") { xt.archivedIds.remove(n.id); xt.save() }.font(.system(size: 11))
+                        }
+                    }
+                    if archivedList.count > 3 {
+                        Button(showAll ? "收起" : "查看更多（共 \(archivedList.count) 条）") { showAll.toggle() }.font(.system(size: 12))
+                    }
+                }
+                Section {
+                    Button("退出账号") { onLogout() }.foregroundColor(.red)
+                    Text("退出会清空学习通 Cookie、通知缓存、已读与归档记录等全部本地敏感信息。").font(.system(size: 11)).foregroundColor(.gray)
+                }
+            }
+            .navigationTitle("学习通账号管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarItems(leading: Button("关闭") { showAll = false; mode.wrappedValue.dismiss() })
         }
     }
 }

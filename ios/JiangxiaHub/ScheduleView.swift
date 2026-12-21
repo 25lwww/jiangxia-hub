@@ -46,6 +46,8 @@ struct ScheduleView: View {
     @State private var showTermStart = false
     @State private var overlapBlock: CourseBlock?
     @State private var previewLesson: Lesson?
+    @State private var flashLessonId: String?
+    @State private var flashOn = true
 
     private let rowHeight: CGFloat = 64
 
@@ -116,7 +118,18 @@ struct ScheduleView: View {
                 CoursePreviewCard(lesson: lesson, palette: palette) { previewLesson = nil }
             }
         }
-        .onAppear { normalizeDate() }
+        .onAppear {
+            normalizeDate()
+            if let fid = router.focusLessonId {
+                if let d = router.focusDate { date = d }
+                flashLessonId = fid; flashOn = true
+                router.focusLessonId = nil; router.focusDate = nil
+                for i in 0..<4 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2 + Double(i) * 0.35) { flashOn.toggle() }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) { flashLessonId = nil; flashOn = true }
+            }
+        }
         // 从其他标签回到课表时自动回到本周、今天
         .onChange(of: router.tab) { tab in
             if tab == 1 {
@@ -267,6 +280,7 @@ struct ScheduleView: View {
         let titleColor = inWeek ? Color(hex: 0x263142) : Color(hex: 0x6F6F6F)
         let subColor = inWeek ? Color(hex: 0x4F5B6B) : Color(hex: 0x8A8A8A)
 
+        let isFocus = flashLessonId == lesson.id
         return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 Rectangle().fill(border).frame(height: 4)
@@ -311,7 +325,8 @@ struct ScheduleView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .opacity(inWeek ? 1 : 0.65)
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(palette.accent, lineWidth: isFocus ? 2.5 : 0))
+        .opacity((inWeek ? 1 : 0.65) * (isFocus && !flashOn ? 0.35 : 1))
         .contentShape(Rectangle())
         .onTapGesture {
             if overlap { overlapBlock = block } else { editorIsNew = false; editorLesson = lesson }
