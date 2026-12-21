@@ -355,7 +355,7 @@ struct XtManageIOSView: View {
     var body: some View {
         NavigationView {
             List {
-                Section("个人学习通信息") {
+                Section(header: Text("个人学习通信息")) {
                     Text("登录状态：已登录")
                     Text("UID：\(xt.uid.isEmpty ? "（未获取到）" : xt.uid)")
                     Text("通知缓存：\(xt.notices.count) 条（未读 \(xt.notices.filter { !xt.readIds.contains($0.id) && !xt.archivedIds.contains($0.id) }.count) / 归档 \(xt.archivedIds.count)）")
@@ -363,7 +363,7 @@ struct XtManageIOSView: View {
                         Text("上次同步：\(DateFormatter.localizedString(from: Date(timeIntervalSince1970: xt.lastSync), dateStyle: .short, timeStyle: .short))")
                     }
                 }
-                Section("归档通知（最近 \(min(3, archivedList.count)) 条）") {
+                Section(header: Text("归档通知（最近 \(min(3, archivedList.count)) 条）")) {
                     ForEach(showAll ? archivedList : Array(archivedList.prefix(3))) { n in
                         HStack {
                             Text(n.title).font(.system(size: 12)).lineLimit(1)
