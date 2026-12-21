@@ -48,6 +48,28 @@ object PickupSync {
         PickupStore.saveAccounts(c, arr.toString())
     }
 
+    fun exportAccounts(c: Context): String {
+        val arr = JSONArray()
+        load(c).forEach { (src, cred) ->
+            val ex = JSONObject(); cred.extra.forEach { (k, v) -> ex.put(k, v) }
+            arr.put(JSONObject().put("source", src.name).put("token", cred.token).put("extra", ex).put("capturedAt", cred.capturedAt))
+        }
+        return arr.toString()
+    }
+    fun importAccounts(c: Context, json: String, overwrite: Boolean) {
+        if (json.isBlank()) return
+        val arr = JSONArray(json)
+        val map = if (overwrite) mutableMapOf() else load(c)
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val src = runCatching { PickupSource.valueOf(o.optString("source")) }.getOrNull() ?: continue
+            val extra = mutableMapOf<String, String>(); val e = o.optJSONObject("extra") ?: JSONObject()
+            e.keys().forEach { k -> extra[k] = e.optString(k) }
+            map[src] = PickupCredential(src, o.optString("token"), extra, o.optLong("capturedAt"))
+        }
+        save(c, map)
+    }
+
     suspend fun sendCode(c: Context, source: PickupSource, phone: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching { adapters(c)[source]?.sendSmsCode(phone.trim()) ?: throw IllegalStateException("平台不支持") }.map { }
     }

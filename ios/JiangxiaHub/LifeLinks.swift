@@ -40,7 +40,7 @@ enum LifeLinks {
         return "未安装微信；小程序链接已复制"
     }
 
-    private static func openWechatApp() -> Bool {
+    static func openWechatApp() -> Bool {
         guard let url = URL(string: "weixin://") else { return false }
         if UIApplication.shared.canOpenURL(url) {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)

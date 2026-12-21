@@ -54,6 +54,27 @@ object XtStore {
     fun saveCookies(c: Context, v: String) = sp(c).edit().putString("cookies", v).apply()
     fun clearCookies(c: Context) = sp(c).edit().remove("cookies").apply()
     fun clearAll(c: Context) = sp(c).edit().clear().apply()
+    fun exportBackup(c: Context): JSONObject {
+        val o = JSONObject()
+        o.put("notices", sp(c).getString("notices", "[]"))
+        o.put("readIds", JSONArray(readIds(c).toList()))
+        o.put("archivedIds", JSONArray(archivedIds(c).toList()))
+        o.put("lastSync", lastSync(c))
+        return o
+    }
+    fun importBackup(c: Context, o: JSONObject, overwrite: Boolean) {
+        val arr = JSONArray(o.optString("notices", "[]"))
+        val incoming = (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+        val merged = if (overwrite) incoming else (notices(c) + incoming).distinctBy { it.id }
+        saveNotices(c, merged)
+        val rid = mutableSetOf<String>(); val rArr = o.optJSONArray("readIds"); if (rArr != null) for (i in 0 until rArr.length()) rid += rArr.optString(i)
+        val aid = mutableSetOf<String>(); val aArr = o.optJSONArray("archivedIds"); if (aArr != null) for (i in 0 until aArr.length()) aid += aArr.optString(i)
+        if (overwrite) {
+            sp(c).edit().putStringSet("read_ids", rid).putStringSet("archived_ids", aid).putLong("last_sync", o.optLong("lastSync", 0L)).apply()
+        } else {
+            sp(c).edit().putStringSet("read_ids", readIds(c) + rid).putStringSet("archived_ids", archivedIds(c) + aid).apply()
+        }
+    }
     fun lastSync(c: Context): Long = sp(c).getLong("last_sync", 0L)
     fun saveLastSync(c: Context) = sp(c).edit().putLong("last_sync", System.currentTimeMillis()).apply()
     fun notices(c: Context): List<XtNotice> = runCatching {

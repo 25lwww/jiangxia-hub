@@ -36,7 +36,9 @@ private val BACKUP_PARTS = listOf(
     BackupPart("schedule", "课表与学期", "全部学期、课程、开学日期与当前学期"),
     BackupPart("settings", "设置与首页", "主题、提醒、常用服务、必备指南展示"),
     BackupPart("qizhi", "趣智校园", "常用设备收藏"),
-    BackupPart("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页登录 Cookie。极敏感，默认不勾选")
+    BackupPart("pickup", "快递取件数据", "待取件码、备注、已取记录与保留天数（不含平台登录凭证）"),
+    BackupPart("xuexitong", "学习通数据", "学习通通知/作业缓存、已读与归档记录（不含登录 Cookie）"),
+    BackupPart("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页 Cookie、快递平台账号凭证、学习通登录 Cookie。极敏感，默认不勾选")
 )
 
 private val WEB_COOKIE_URLS = listOf(
@@ -93,6 +95,25 @@ private fun restoreCredentials(c: Context, payload: JSONObject) {
         }
     }
     payload.optJSONArray("webCookies")?.let { restoreWebCookies(c, it) }
+    payload.optString("xuexitongCookies").takeIf { it.isNotBlank() }?.let { XtStore.saveCookies(c, it) }
+    payload.optString("pickupAccounts").takeIf { it.isNotBlank() }?.let { PickupSync.importAccounts(c, it, true) }
+}
+
+private fun restorePickupData(c: Context, payload: JSONObject, overwrite: Boolean) {
+    val arr = payload.optJSONArray("pickupItems") ?: return
+    val incoming = mutableListOf<PickupStore.Item>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        incoming.add(PickupStore.Item(o.optString("id"), o.optString("platform"), o.optString("station"), o.optString("code"), o.optLong("time"), o.optBoolean("picked"), o.optLong("pickedAt")))
+    }
+    val base = if (overwrite) mutableListOf() else PickupStore.load(c).toMutableList()
+    incoming.forEach { item -> if (base.none { it.code == item.code && it.station == item.station }) base.add(item) }
+    PickupStore.save(c, base)
+    if (payload.has("pickupRetentionDays")) PickupStore.setRetentionDays(c, payload.optInt("pickupRetentionDays", 7))
+}
+
+private fun restoreXuexitongData(c: Context, payload: JSONObject, overwrite: Boolean) {
+    payload.optJSONObject("xuexitongData")?.let { XtStore.importBackup(c, it, overwrite) }
 }
 
 private val SETTING_KEYS = listOf(
@@ -184,6 +205,18 @@ private fun buildPayload(c: Context, p: Plan, parts: Set<String>): JSONObject {
         val favs = s?.let { QizhiStore.favorites(c, it) } ?: emptyList()
         payload.put("qizhiFavorites", JSONArray(favs))
     }
+    if ("pickup" in parts) {
+        val arr = JSONArray()
+        PickupStore.load(c).forEach { it ->
+            arr.put(JSONObject().put("id", it.id).put("platform", it.platform).put("station", it.station)
+                .put("code", it.code).put("time", it.time).put("picked", it.picked).put("pickedAt", it.pickedAt))
+        }
+        payload.put("pickupItems", arr)
+        payload.put("pickupRetentionDays", PickupStore.retentionDays(c))
+    }
+    if ("xuexitong" in parts) {
+        payload.put("xuexitongData", XtStore.exportBackup(c))
+    }
     if ("credentials" in parts) {
         QizhiClient.saved(c)?.let { s ->
             payload.put("qizhiSession", JSONObject()
@@ -192,6 +225,8 @@ private fun buildPayload(c: Context, p: Plan, parts: Set<String>): JSONObject {
                 .put("projectId", s.projectId).put("userName", s.userName))
         }
         payload.put("webCookies", collectWebCookies(c))
+        payload.put("pickupAccounts", PickupSync.exportAccounts(c))
+        payload.put("xuexitongCookies", XtStore.cookies(c))
     }
     return payload
 }
@@ -411,8 +446,8 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                     Text("本地：$localTerms 个学期 / $localLessons 门课程\n备份：$backupTerms 个学期 / $backupLessons 门课程", fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
                     Text("覆盖：用备份替换本地课表与设置。\n合并：保留本地其他学期，同名学期采用备份；设置保留本地；常用设备收藏取并集。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (payload.has("qizhiSession") || payload.has("webCookies")) {
-                        Text("⚠ 此备份包含账号与登录信息（敏感内容）：导入后将恢复趣智校园登录会话并写入网页 Cookie，覆盖本机对应登录状态。", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    if (payload.has("qizhiSession") || payload.has("webCookies") || payload.has("pickupAccounts") || payload.has("xuexitongCookies")) {
+                        Text("⚠ 此备份包含账号与登录信息（敏感内容）：导入后将恢复趣智校园登录会话、写入网页 Cookie、恢复快递平台账号凭证与学习通登录态，覆盖本机对应登录状态。", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -421,6 +456,8 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                     TextButton(onClick = {
                         apply(applyOverwrite(p, payload))
                         restoreCredentials(c, payload)
+                        restorePickupData(c, payload, true)
+                        restoreXuexitongData(c, payload, true)
                         restoreQizhiFavorites(c, payload, true)
                         pendingPayload = null
                         message = "导入完成（覆盖）"
@@ -428,6 +465,8 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                     TextButton(onClick = {
                         apply(applyMerge(p, payload))
                         restoreCredentials(c, payload)
+                        restorePickupData(c, payload, false)
+                        restoreXuexitongData(c, payload, false)
                         restoreQizhiFavorites(c, payload, false)
                         pendingPayload = null
                         message = "导入完成（合并）"
