@@ -197,8 +197,8 @@ struct ExpressView: View {
                         if syncing { return }
                         syncing = true
                         Task { let r = await manager.syncAll(); DispatchQueue.main.async { platformStatus = r; items = PickupStoreIOS.load(); syncing = false } }
-                    }) { Text(syncing ? "同步中…" : "同步取件").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-                    Button("单号查询") { showTrack = true }.buttonStyle(.bordered)
+                    }) { Text(syncing ? "同步中…" : "同步取件").frame(maxWidth: .infinity).padding(.vertical, 8).background(palette.accent).foregroundColor(.white).cornerRadius(10) }.buttonStyle(PlainButtonStyle())
+                    Button("单号查询") { showTrack = true }.padding(.vertical, 8).padding(.horizontal, 10).background(palette.surface).cornerRadius(10).buttonStyle(PlainButtonStyle())
                 }
                 if !platformStatus.isEmpty { Text(platformStatus).font(.system(size: 11)).foregroundColor(palette.secondary) }
                 HStack {
@@ -386,11 +386,18 @@ struct IdentityCodeViewIOS: View {
     let content: String
     @State private var oldBrightness: CGFloat = 0.5
     var codeImage: UIImage? {
-        let filter = type == "BARCODE" ? CIFilter.code128BarcodeGenerator() : CIFilter.qrCodeGenerator()
-        filter.message = Data(content.utf8)
-        guard let out = filter.outputImage else { return nil }
-        let scale = CGAffineTransform(scaleX: 10, y: 10)
-        let scaled = out.transformed(by: scale)
+        var out: CIImage?
+        if type == "BARCODE" {
+            let f = CIFilter.code128BarcodeGenerator()
+            f.message = Data(content.utf8)
+            out = f.outputImage
+        } else {
+            let f = CIFilter.qrCodeGenerator()
+            f.message = Data(content.utf8)
+            out = f.outputImage
+        }
+        guard let img = out else { return nil }
+        let scaled = img.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
         guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cg)
     }
