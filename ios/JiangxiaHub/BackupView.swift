@@ -426,13 +426,15 @@ struct BackupPanel: View {
         if let cookies = payload["webCookies"] as? [[String: Any]] {
             BackupCredentials.restoreWebCookies(cookies)
         }
+        if let s = payload["pickupAccounts"] as? String {
+            PickupPlatformsIOS.shared.importAccounts(s)
+        }
     }
 
     private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
         guard let arr = payload["qizhiFavorites"] as? [[String: Any]], let s = QizhiAPI.savedSession() else { return }
         if overwrite { QizhiStore.replaceFavorites(s, arr) } else { QizhiStore.mergeFavorites(s, arr) }
-    }    if let s = payload["pickupAccounts"] as? String { PickupPlatformsIOS.shared.importAccounts(s) }
-}
+    }
 
 enum BackupSheet: Identifiable {
     case parts
