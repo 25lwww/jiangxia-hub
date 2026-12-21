@@ -248,7 +248,7 @@ struct PickupEditorIOS: View {
                 TextField("驿站/备注", text: $station)
                 TextField("取件码", text: $code)
                 if exists, let del = onDelete {
-                    Button("删除", role: .destructive) { del(); mode.wrappedValue.dismiss() }
+                    Button("删除") { del(); mode.wrappedValue.dismiss() }.foregroundColor(.red)
                 }
             }
             .navigationTitle(exists ? "编辑取件码" : "添加取件码")
