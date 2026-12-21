@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -144,6 +145,7 @@ class GuideActivity:ComponentActivity(){
    Text("默认置顶校园地图1；可追加其他图片。按住右侧三条横杠拖动排序，靠前的显示在前。",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
    items.forEach{id->
     val img=Guides.byId(id)?:return@forEach
+    key(id){
     Row(Modifier.fillMaxWidth().height(rowHeight).alpha(if(dragging==id)0.6f else 1f),verticalAlignment=Alignment.CenterVertically){
      Row(Modifier.weight(1f).clickable{selected=if(id in selected)selected-id else selected+id},verticalAlignment=Alignment.CenterVertically){
       Checkbox(id in selected,{checked->selected=if(checked)selected+id else selected-id})
@@ -171,6 +173,7 @@ class GuideActivity:ComponentActivity(){
        onDragCancel={dragging=null;dragOffset=0f}
       )
      },contentAlignment=Alignment.Center){HubIcon("menu",Modifier.size(20.dp),MaterialTheme.colorScheme.primary)}
+    }
     }
    }
   }},

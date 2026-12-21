@@ -291,7 +291,7 @@ struct Plan: Codable, Equatable {
     var summaryTime: String
 
     init(terms: [Term] = [Term()], activeTerm: String = "", enabled: Bool = true, strong: Bool = false,
-         start: Bool = false, end: Bool = false, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
+         start: Bool = true, end: Bool = true, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
          theme: Int = 0, full: Bool = false, showOtherWeeks: Bool = false,
          commonServices: [String] = ["趣智校园", "快递取件", "乐校通"],
          homeGuides: [String] = ["map_1"], summary: Bool = true, summaryTime: String = "21:00") {

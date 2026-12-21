@@ -12,8 +12,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "0.5.8"
+        versionCode = 85
+        versionName = "0.6.0"
     }
     signingConfigs {
         create("hub") {
@@ -35,6 +35,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

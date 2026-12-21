@@ -21,7 +21,12 @@ struct AboutView: View {
         ("FolkPatch", "https://github.com/LyraVoid/FolkPatch"),
         ("QuickJump", "https://github.com/chuhe0719/QuickJump"),
         ("LinYu", "https://github.com/yehu-imei/linyu"),
-        ("GKD", "https://github.com/gkd-kit/gkd")
+        ("GKD", "https://github.com/gkd-kit/gkd"),
+        ("ZZUPocket", "https://github.com/3beuml/ZZUPocket"),
+        ("PalmZZU", "https://github.com/Hutong1337/PalmZZU"),
+        ("Schedule", "https://gitcode.com/2401_87059416/Schedule"),
+        ("shangkeschedule", "https://github.com/qiqqqqq517/shangkeschedule"),
+        ("轻屿课表", "https://github.com/Mutx163/mikcb")
     ]
 
     private func checkUpdate() {

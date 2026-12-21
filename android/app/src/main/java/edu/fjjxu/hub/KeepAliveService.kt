@@ -12,7 +12,15 @@ import androidx.core.app.NotificationCompat
  */
 class KeepAliveService:Service(){
  private val handler=android.os.Handler(android.os.Looper.getMainLooper())
+ private var serviceWake:android.os.PowerManager.WakeLock?=null
  private val refreshTick=Runnable{ updateNotification(this) }
+ private val reminderWatch=object:Runnable{
+  override fun run(){
+   if(!running)return
+   runCatching{ReminderTicker.watchDue(this@KeepAliveService)}
+   handler.postDelayed(this,1000L)
+  }
+ }
 
  override fun onBind(intent:Intent?):IBinder?=null
 
@@ -24,6 +32,17 @@ class KeepAliveService:Service(){
   startForeground(NOTIFY_ID,buildNotification(this))
   scheduleNextRefresh(this)
   scheduleHandlerRefresh()
+  ReminderTicker.schedule(this)
+  // 「霸道」保活：常驻服务存活期间持续持有 PARTIAL_WAKE_LOCK，并每秒检查到期提醒，
+  // 不依赖厂商可能拦截的 AlarmManager 广播投递。（用户可在权限设置里关闭后台常驻来停止）
+  runCatching{
+   val pm=getSystemService(android.os.PowerManager::class.java)
+   val w=pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"jiangxia:keepalive")
+   w.setReferenceCounted(false)
+   w.acquire()
+   serviceWake=w
+  }
+  handler.postDelayed(reminderWatch,1000L)
  }
 
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
@@ -33,8 +52,12 @@ class KeepAliveService:Service(){
 
  override fun onDestroy(){
   handler.removeCallbacks(refreshTick)
+  handler.removeCallbacks(reminderWatch)
+  runCatching{if(serviceWake?.isHeld==true)serviceWake?.release()}
+  serviceWake=null
   instance=null
   running=false
+  ReminderTicker.cancel()
   super.onDestroy()
  }
 
@@ -66,7 +89,6 @@ class KeepAliveService:Service(){
 
   private fun buildNotification(c:Context):Notification{
    val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-   val stop=PendingIntent.getService(c,1,Intent(c,KeepAliveService::class.java).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    val lessons=runCatching{PlanStore.load(c).on(java.time.LocalDate.now())}.getOrDefault(emptyList())
    val now=java.time.LocalTime.now()
    // 按每节课的「结束时间」判断：最后一节课进行中仍算剩余（还剩 1 节课），
@@ -92,7 +114,6 @@ class KeepAliveService:Service(){
     .setPriority(NotificationCompat.PRIORITY_LOW)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
     .setContentIntent(open)
-    .addAction(0,"停止",stop)
     .build()
   }
 
@@ -126,8 +147,13 @@ class KeepAliveService:Service(){
      if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
      else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
      else am.set(AlarmManager.RTC_WAKEUP,at,pi)
-    }catch(_:SecurityException){
-     try{ if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi) else am.set(AlarmManager.RTC_WAKEUP,at,pi) }catch(_:Exception){}
+    }catch(_:Exception){
+     try{
+      if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
+      else am.set(AlarmManager.RTC_WAKEUP,at,pi)
+     }catch(_:SecurityException){
+      try{ if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi) else am.set(AlarmManager.RTC_WAKEUP,at,pi) }catch(_:Exception){}
+     }
     }
    }
   }

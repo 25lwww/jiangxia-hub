@@ -11,17 +11,21 @@ class Alerts: BroadcastReceiver() {
  override fun onReceive(context: Context, intent: Intent) {
   if(intent.action=="edu.fjjxu.hub.ALERT.REPLAN"){reschedule(context);refreshWidgets(context);return}
   if(intent.action=="edu.fjjxu.hub.ALERT.KEEPALIVE"){KeepAliveService.updateNotification(context);return}
+  if(intent.action=="edu.fjjxu.hub.ALERT.WAKE"){ReminderTicker.schedule(context);return}
+  if(intent.action==ACTION_FIRE){
+   val title=intent.getStringExtra("title")?:"课程提醒";val body=intent.getStringExtra("body")?:"课程即将开始"
+   val day=intent.getStringExtra("date")?:LocalDate.now().toString();val lesson=intent.getStringExtra("lesson")?:""
+   val key=intent.getStringExtra("notifyKey")?:""
+   postReminderNotification(context,title,body,day,lesson,key)
+   reschedule(context)
+   return
+  }
   val title=intent.getStringExtra("title")?:"课程提醒"
   val body=intent.getStringExtra("body")?:"课程即将开始"
   val day=intent.getStringExtra("date")?:LocalDate.now().toString()
   val lesson=intent.getStringExtra("lesson")?:""
-  val go=Intent(context,MainActivity::class.java).putExtra("date",day).putExtra("lesson",lesson).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-  val pi=PendingIntent.getActivity(context,lesson.hashCode(),go,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  val p=PlanStore.load(context)
-  val channel=channelFor(p.sound)
-  ensureChannels(context)
-  val nm=context.getSystemService(NotificationManager::class.java)
-  nm.notify(lesson.hashCode(),NotificationCompat.Builder(context,channel).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH).build())
+  val key=intent.getStringExtra("notifyKey")?:intent.action?:""
+  postReminderNotification(context,title,body,day,lesson,key)
   reschedule(context)
  }
 }
@@ -61,99 +65,60 @@ fun ensureChannels(c:Context){
  })
 }
 
+/** 重新创建三档通知渠道为默认设置（响铃/震动/锁屏/横幅/角标），用于通知权限刚授予时。 */
+fun resetNotificationChannels(c:Context){
+ if(Build.VERSION.SDK_INT<26)return
+ val nm=c.getSystemService(NotificationManager::class.java)
+ listOf("classes_strong","classes_medium","classes_weak").forEach{runCatching{nm.deleteNotificationChannel(it)}}
+ ensureChannels(c)
+}
+
+const val ACTION_FIRE="edu.fjjxu.hub.ALERT.FIRE"
+const val RC_FIRE=0x4A5850
+
+/** 恢复为多闹钟全量排程：为未来 7 天每个提醒各设一枚闹钟；每次变更/触发后整体重排。 */
 fun reschedule(c:Context){
  val p=PlanStore.load(c); val am=c.getSystemService(AlarmManager::class.java)
  ensureChannels(c)
- // 每日刷新未来排程窗口，防止超过预先排程日期后提醒中断。
+ // 取消旧的单闹钟链
+ runCatching{PendingIntent.getBroadcast(c,RC_FIRE,Intent(c,Alerts::class.java).setAction(ACTION_FIRE),PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let{am.cancel(it)}}
+ val canExact=Build.VERSION.SDK_INT<31||am.canScheduleExactAlarms()
+ // 每日 04:05 重排兜底
  val daily=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.REPLAN")
  val dailyPi=PendingIntent.getBroadcast(c,0x4A5848,daily,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
- val next=LocalDate.now().plusDays(if(LocalTime.now().hour>=4)1 else 0).atTime(4,5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
- val canExact=Build.VERSION.SDK_INT<31||am.canScheduleExactAlarms()
- try{
-  if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,dailyPi)
-  else if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,dailyPi)
-  else am.set(AlarmManager.RTC_WAKEUP,next,dailyPi)
- }catch(_:SecurityException){
-  try{ if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,dailyPi) else am.set(AlarmManager.RTC_WAKEUP,next,dailyPi) }catch(_:Exception){}
- }
+ val dailyAt=LocalDate.now().plusDays(if(LocalTime.now().hour>=4)1 else 0).atTime(4,5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+ runCatching{if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,dailyAt,dailyPi) else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,dailyAt,dailyPi)}
  val now=ZonedDateTime.now(); val today=now.toLocalDate()
- // 重新创建未来三周的单课提醒，触发后由广播滚动补排。
  val prefs=c.getSharedPreferences("scheduled_alerts",0)
-  prefs.getStringSet("ids", emptySet()).orEmpty().forEach { value -> runCatching { val id=value.toInt(); val old=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$id");am.cancel(PendingIntent.getBroadcast(c,id,old,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)) } }
+ prefs.getStringSet("ids", emptySet()).orEmpty().forEach { value -> runCatching { val id=value.toInt(); val old=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$id");am.cancel(PendingIntent.getBroadcast(c,id,old,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)) } }
  val scheduled=mutableSetOf<String>()
-
  var nextAt=Long.MAX_VALUE; var nextLabel=""; var exactUsed=false
- fun schedule(code:Int,intent:Intent,z:ZonedDateTime){
+ val specs=reminderSpecs(p,today).filter{java.time.Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).isAfter(now.plusSeconds(5))}
+ val nearestKey=specs.minByOrNull{it.at}?.key
+ for(spec in specs){
+  val code=spec.key.hashCode()
   scheduled+=code.toString()
-  val atMs=z.toInstant().toEpochMilli()
-  if(atMs<nextAt){nextAt=atMs;nextLabel=(intent.getStringExtra("title")?:"")+" · "+z.toLocalDateTime().toString().replace('T',' ').take(16)}
+  if(spec.at<nextAt){nextAt=spec.at;nextLabel=spec.title+" · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.CHINA).format(java.util.Date(spec.at))}
+  val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$code")
+   .putExtra("title",spec.title).putExtra("body",spec.body).putExtra("date",spec.day).putExtra("lesson",spec.lesson).putExtra("notifyKey",spec.key)
   val pi=PendingIntent.getBroadcast(c,code,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  // 系统允许精确闹钟（API<31 或已授予 SCHEDULE_EXACT_ALARM）时使用 setExactAndAllowWhileIdle，Doze 下也能准点触发；
-  // 未授权时退回 setAndAllowWhileIdle 作为兜底，设置页会提示用户去开启权限。
-  if(canExact){
-   try{ am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,atMs,pi); exactUsed=true; return }
-   catch(_:SecurityException){}
+  var ok=false
+  if(canExact){try{am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,spec.at,pi);ok=true;exactUsed=true}catch(_:SecurityException){}}
+  if(!ok&&spec.key==nearestKey){
+   // 参考开源的「两轮注册」：全局只让最近的一条用 setAlarmClock，其余用普通精确/近似，
+   // 避免多个 setAlarmClock 互相覆盖导致后面的提醒丢失；最近的触发后 reschedule 会把下一条提升为最近。
+   try{
+    val show=Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    val showPi=PendingIntent.getActivity(c,0x4A584B,show,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    am.setAlarmClock(AlarmManager.AlarmClockInfo(spec.at,showPi),pi);exactUsed=true;ok=true
+   }catch(_:Exception){}
   }
-  try{ if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,atMs,pi) else am.set(AlarmManager.RTC_WAKEUP,atMs,pi) }catch(_:Exception){}
+  if(!ok){runCatching{if(Build.VERSION.SDK_INT>=23)am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,spec.at,pi) else am.set(AlarmManager.RTC_WAKEUP,spec.at,pi)}}
  }
-
- for(offset in 0..6){
-  val d=today.plusDays(offset.toLong())
-  // 与课表/小组件一致：按「当前学期（activeTerm 优先）」取当天的课，而不是只按日期区间硬匹配
-  val term=p.currentTerm(d)
-  for(l in term.on(d)){
-   val startRaw=times.getOrElse(l.first-1){times.last()}; val endRaw=times.getOrElse(l.last-1){times.last()}
-   val start=LocalTime.parse(startRaw.substringBefore('-')); val end=LocalTime.parse(endRaw.substringAfter('-'))
-   val timings=mutableListOf<Triple<String,String,LocalTime>>()
-   val courseText="${l.name}${if(l.room.isNotBlank())" · "+l.room else ""} · ${startRaw.substringBefore('-')}-${endRaw.substringAfter('-')}"
-   // 上课提前提醒：p.minutes 为提前分钟数，0 表示“立即”（准点上课提醒）
-   if(p.enabled&&p.start){
-    val lead=p.minutes.coerceAtLeast(0)
-    val title=if(lead>0)"上课提醒：距离第${cnNum(l.first)}节上课还有${lead}分钟" else "上课提醒：第${cnNum(l.first)}节开始上课"
-    timings+=Triple(title,courseText,start.minusMinutes(lead.toLong()))
-   }
-   // 下课提醒：endMinutes 为提前分钟数，0 表示“立即”（准点下课提醒）
-   if(p.enabled&&p.end){
-    val lead=p.endMinutes.coerceAtLeast(0)
-    val title=if(lead>0)"下课提醒：距离第${cnNum(l.last)}节下课还有${lead}分钟" else "下课提醒：第${cnNum(l.last)}节已下课，放松下眼睛吧"
-    timings+=Triple(title,courseText,end.minusMinutes(lead.toLong()))
-   }
-   for((titleText,bodyText,at) in timings){
-    val z=d.atTime(at).atZone(ZoneId.systemDefault())
-    if(z.isBefore(now.plusSeconds(5)))continue
-    val code=("${l.id}|$d|$titleText").hashCode()
-    val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$code").putExtra("title",titleText).putExtra("body",bodyText).putExtra("date",d.toString()).putExtra("lesson",l.id)
-    schedule(code,intent,z)
-   }
-  }
- }
-
- // 晚间汇总：不受当天是否落在学期日期范围内影响（与 iOS 一致，按 currentTerm 计算明天的课）
- if(p.enabled&&p.summary){
-  val parts=p.summaryTime.split(":")
-  val sh=parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0,23)?:21
-  val sm=parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0,59)?:0
-  for(offset in 0..6){
-   val d=today.plusDays(offset.toLong())
-   val z=d.atTime(sh,sm).atZone(ZoneId.systemDefault())
-   if(z.isBefore(now.plusSeconds(5)))continue
-   val tomorrow=d.plusDays(1)
-   val nextList=p.on(tomorrow)
-   if(nextList.isEmpty())continue
-   val lines=nextList.take(4).map{l-> val st=times.getOrElse(l.first-1){""}.substringBefore('-'); st+" "+l.name+(if(l.room.isNotBlank())" · "+l.room else "")}
-   var bodyText=lines.joinToString("\n")
-   if(nextList.size>4)bodyText+="\n等 ${nextList.size} 门课"
-   val code=("summary|$d").hashCode()
-   val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.$code").putExtra("title","明天有 ${nextList.size} 门课").putExtra("body",bodyText).putExtra("date",tomorrow.toString())
-   schedule(code,intent,z)
-  }
- }
- prefs.edit().putStringSet("ids",scheduled)
-  .putInt("count",scheduled.size)
-  .putString("next",if(nextAt==Long.MAX_VALUE) "" else nextLabel)
-  .putBoolean("exact",exactUsed)
-  .apply()
+ prefs.edit().putStringSet("ids",scheduled).putInt("count",scheduled.size)
+  .putString("next",if(nextAt==Long.MAX_VALUE) "" else nextLabel).putBoolean("exact",exactUsed).apply()
  runCatching{KeepAliveService.updateNotification(c)}
+ runCatching{ReminderTicker.schedule(c)}
 }
 
 /** 立即发一条测试通知，用来确认通知渠道与权限是否正常。 */
@@ -199,3 +164,133 @@ fun scheduleDebugNotification(c:Context,seconds:Long,title:String,body:String):S
 }
 
 private fun cnNum(n:Int):String=listOf("零","一","二","三","四","五","六","七","八","九","十","十一","十二","十三").getOrElse(n){n.toString()}
+
+/** 一条待提醒（标题/正文/触发毫秒/日期/课程 id/去重 key）。 */
+data class ReminderSpec(val at:Long,val title:String,val body:String,val day:String,val lesson:String,val key:String)
+
+/** 生成从现在起 7 天内的全部课程提醒（上课提前提醒、下课提醒、前晚汇总），Alerts 与后台服务共用。 */
+fun reminderSpecs(p:Plan,today:LocalDate):List<ReminderSpec>{
+ val out=mutableListOf<ReminderSpec>()
+ fun atMs(d:LocalDate,t:LocalTime)=d.atTime(t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+ for(offset in 0..6){
+  val d=today.plusDays(offset.toLong())
+  val term=p.currentTerm(d)
+  for(l in term.on(d)){
+   val startRaw=times.getOrElse(l.first-1){times.last()}; val endRaw=times.getOrElse(l.last-1){times.last()}
+   val start=if(l.customStart.isNotBlank())runCatching{LocalTime.parse(l.customStart)}.getOrNull()?:LocalTime.parse(startRaw.substringBefore('-')) else LocalTime.parse(startRaw.substringBefore('-'))
+   val end=if(l.customEnd.isNotBlank())runCatching{LocalTime.parse(l.customEnd)}.getOrNull()?:LocalTime.parse(endRaw.substringAfter('-')) else LocalTime.parse(endRaw.substringAfter('-'))
+   val timeText=if(l.customStart.isNotBlank()&&l.customEnd.isNotBlank())"${l.customStart}-${l.customEnd}" else "${startRaw.substringBefore('-')}-${endRaw.substringAfter('-')}"
+   val courseText="${l.name}${if(l.room.isNotBlank())" · "+l.room else ""} · $timeText"
+   if(p.enabled){
+    val title="上课提醒：第${cnNum(l.first)}节开始上课"
+    out+=ReminderSpec(atMs(d,start),title,courseText,d.toString(),l.id,"class|${l.id}|$d|start")
+   }
+   if(p.enabled&&p.start&&p.minutes>0){
+    val lead=p.minutes
+    val title="上课提醒：距离第${cnNum(l.first)}节上课还有${lead}分钟"
+    out+=ReminderSpec(atMs(d,start.minusMinutes(lead.toLong())),title,courseText,d.toString(),l.id,"class|${l.id}|$d|pre")
+   }
+   if(p.enabled&&p.end){
+    val lead=p.endMinutes.coerceAtLeast(0)
+    val title=if(lead>0)"下课提醒：距离第${cnNum(l.last)}节下课还有${lead}分钟" else "下课提醒：第${cnNum(l.last)}节已下课，放松下眼睛吧"
+    out+=ReminderSpec(atMs(d,end.minusMinutes(lead.toLong())),title,courseText,d.toString(),l.id,"class|${l.id}|$d|end")
+   }
+  }
+ }
+ if(p.summary){
+  val parts=p.summaryTime.split(":")
+  val sh=parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0,23)?:21
+  val sm=parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0,59)?:0
+  for(offset in 0..6){
+   val d=today.plusDays(offset.toLong())
+   val tomorrow=d.plusDays(1)
+   val nextList=p.on(tomorrow)
+   if(nextList.isEmpty())continue
+   val lines=nextList.take(4).map{l-> val st=times.getOrElse(l.first-1){""}.substringBefore('-'); st+" "+l.name+(if(l.room.isNotBlank())" · "+l.room else "")}
+   var bodyText=lines.joinToString("\n")
+   if(nextList.size>4)bodyText+="\n等 ${nextList.size} 门课"
+   out+=ReminderSpec(atMs(d,LocalTime.of(sh,sm)),"明天有 ${nextList.size} 门课",bodyText,tomorrow.toString(),"","summary|$d")
+  }
+ }
+ return out.sortedBy{it.at}
+}
+
+/** 发一条提醒通知（带去重：同一 key 10 分钟内只发一次，避免 AlarmManager 与前台服务重复）。 */
+
+fun postReminderNotification(context:Context,title:String,body:String,day:String,lesson:String,key:String){
+ val prefs=context.getSharedPreferences("posted_reminders",0)
+ if(key.isNotBlank()&&prefs.getBoolean(key,false))return
+ if(key.isNotBlank())prefs.edit().putBoolean(key,true).apply()
+ val go=Intent(context,MainActivity::class.java).putExtra("date",day).putExtra("lesson",lesson).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+ val pi=PendingIntent.getActivity(context,lesson.hashCode(),go,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+ val p=PlanStore.load(context)
+ val channel=channelFor(p.sound)
+ ensureChannels(context)
+ val nm=context.getSystemService(NotificationManager::class.java)
+ val nid=if(key.isNotBlank())key.hashCode() else lesson.hashCode()
+ nm.notify(nid,NotificationCompat.Builder(context,channel).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH).build())
+}
+
+/** 两段式唤醒（前台常驻服务存活期间保证准点）：
+ *  距离下一提醒 >3 分钟：静默省电，只用 AlarmManager 在「提醒前 3 分钟」唤醒一次；
+ *  进入 3 分钟窗口：获取 PARTIAL_WAKE_LOCK 并用 Handler 精确到点发通知，发完释放 WakeLock。 */
+object ReminderTicker{
+ private val handler=android.os.Handler(android.os.Looper.getMainLooper())
+ private var task:Runnable?=null
+ @Volatile private var wakeLock:android.os.PowerManager.WakeLock?=null
+ private const val NEAR_MS=3*60_000L
+ private const val RC_WAKE=0x4A5852
+ fun schedule(c:Context){
+  val ctx=c.applicationContext
+  task?.let{handler.removeCallbacks(it)};task=null
+  val am=ctx.getSystemService(AlarmManager::class.java)
+  val oldWake=Intent(ctx,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.WAKE")
+  PendingIntent.getBroadcast(ctx,RC_WAKE,oldWake,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let{runCatching{am.cancel(it)}}
+  val now=System.currentTimeMillis()
+  val next=reminderSpecs(PlanStore.load(ctx),LocalDate.now()).firstOrNull{it.at>now+500L}
+  if(next==null){releaseWakeLock();return}
+  val delay=next.at-now
+  if(delay<=NEAR_MS){
+   acquireWakeLock(ctx)
+   val r=Runnable{
+    val t=System.currentTimeMillis()
+    runCatching{reminderSpecs(PlanStore.load(ctx),LocalDate.now()).filter{it.at<=t+1500L&&it.at>=t-600_000L}.forEach{spec->
+     postReminderNotification(ctx,spec.title,spec.body,spec.day,spec.lesson,spec.key)
+    }}
+    schedule(ctx)
+   }
+   task=r
+   handler.postDelayed(r,maxOf(50L,delay))
+  }else{
+   releaseWakeLock()
+   val wakeAt=next.at-NEAR_MS
+   val wi=Intent(ctx,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.WAKE")
+   val pi=PendingIntent.getBroadcast(ctx,RC_WAKE,wi,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+   val canExact=Build.VERSION.SDK_INT<31||am.canScheduleExactAlarms()
+   runCatching{
+    if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,wakeAt,pi)
+    else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,wakeAt,pi)
+   }
+  }
+ }
+ /** 后台常驻服务每秒调用：在 CPU 保持唤醒时直接检查并发送到期提醒（绕过厂商拦截闹钟投递）。 */
+ fun watchDue(c:Context){
+  val ctx=c.applicationContext
+  val now=System.currentTimeMillis()
+  runCatching{reminderSpecs(PlanStore.load(ctx),LocalDate.now()).filter{it.at<=now+1500L&&it.at>=now-40*60_000L}.forEach{spec->
+   postReminderNotification(ctx,spec.title,spec.body,spec.day,spec.lesson,spec.key)
+  }}
+ }
+ private fun acquireWakeLock(ctx:Context){
+  runCatching{
+   if(wakeLock?.isHeld==true)return
+   val pm=ctx.getSystemService(android.os.PowerManager::class.java)
+   val wl=pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"jiangxia:reminder")
+   wl.setReferenceCounted(false)
+   wl.acquire(6*60_000L)
+   wakeLock=wl
+  }
+ }
+ private fun releaseWakeLock(){runCatching{if(wakeLock?.isHeld==true)wakeLock?.release()};wakeLock=null}
+ fun cancel(){task?.let{handler.removeCallbacks(it)};task=null;releaseWakeLock()}
+}

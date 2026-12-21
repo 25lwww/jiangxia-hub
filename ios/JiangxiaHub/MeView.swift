@@ -81,13 +81,13 @@ struct MeView: View {
 
                 // 课程提醒
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("课程提醒").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
+                    Text("提醒").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
                     Toggle(isOn: bind(\.enabled)) {
-                        Text("课程提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        Text("上课提醒").font(.system(size: 13)).foregroundColor(palette.fg)
                     }
                     HStack(spacing: 8) {
-                        Text("上课提前提醒").font(.system(size: 13)).foregroundColor(palette.fg)
-                        ChipRow(options: [("关闭", -1), ("立即", 0), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("30分", 30)],
+                        Text("课前提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        ChipRow(options: [("关闭", -1), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("25分", 25), ("30分", 30), ("40分", 40), ("50分", 50), ("60分", 60), ("90分", 90), ("120分", 120)],
                                 selected: plan.start ? max(0, plan.minutes) : -1, palette: palette) { v in
                             store.update { p in
                                 if v < 0 { p.start = false } else { p.start = true; p.minutes = v }
@@ -181,6 +181,24 @@ struct MeView: View {
 
                 NavigationLink(destination: AboutView()) {
                     Text("关于与开源致谢")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(palette.fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(15)
+                        .background(palette.surface)
+                        .cornerRadius(21)
+                }
+                .buttonStyle(PlainButtonStyle())
+
+                Button(action: {
+                    let subject = "江夏校园通反馈与建议".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "mailto:erwuliang@qq.com?subject=\(subject)"), UIApplication.shared.canOpenURL(url) {
+                        UIApplication.shared.open(url)
+                    } else {
+                        router.showToast("欢迎向该邮箱提出任何宝贵的意见：erwuliang@qq.com")
+                    }
+                }) {
+                    Text("反馈与建议")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(palette.fg)
                         .frame(maxWidth: .infinity, alignment: .leading)

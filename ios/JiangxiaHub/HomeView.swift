@@ -185,28 +185,6 @@ struct HomeView: View {
 
                 Spacer().frame(height: 22)
 
-                Button(action: { router.showToast(LifeLinks.openQqChannel()) }) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 17))
-                            .foregroundColor(palette.accent)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("校园公告").font(.system(size: 15, weight: .semibold)).foregroundColor(palette.fg)
-                            Text("点击加入 QQ 频道查看公告")
-                                .font(.system(size: 12))
-                                .foregroundColor(palette.secondary)
-                            Text("点击进入 QQ 频道")
-                                .font(.system(size: 10))
-                                .foregroundColor(palette.accent)
-                        }
-                        Spacer()
-                    }
-                    .padding(15)
-                    .background(palette.surface)
-                    .cornerRadius(21)
-                }
-                .buttonStyle(PlainButtonStyle())
-                .padding(.bottom, 14)
             }
             .padding(.horizontal, 18)
         }

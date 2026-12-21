@@ -26,6 +26,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -72,6 +75,8 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
 import java.time.format.DateTimeFormatter
 import java.time.Instant
 import java.time.ZoneOffset
@@ -95,15 +100,18 @@ private val courseColors=listOf(
 )
 
 class MainActivity:ComponentActivity(){
- private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+ private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+  if(res.values.any{it}) runCatching{ resetNotificationChannels(this) }
+ }
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
   if(Build.VERSION.SDK_INT>=33)permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
   ensureChannels(this)
+  ensureNotificationDefaults(this)
   hideFromRecents()
   ensureKeepAlive()
   setContent { HubApp(this) }
  }
- override fun onResume(){super.onResume();hideFromRecents();ensureKeepAlive();Thread({reschedule(this);refreshWidgets(this)},"hub-widget-refresh").start()}
+ override fun onResume(){super.onResume();ensureNotificationDefaults(this);runCatching{KeepAliveOverlay.ensure(this)};hideFromRecents();ensureKeepAlive();Thread({reschedule(this);refreshWidgets(this)},"hub-widget-refresh").start()}
 
  /** 参考 GKD：在「最近任务」隐藏本应用卡片（默认开启且不可关闭）。 */
  private fun hideFromRecents(){
@@ -148,6 +156,9 @@ class MainActivity:ComponentActivity(){
  var termDialog by remember { mutableStateOf(false) }
  var showLexSettings by remember { mutableStateOf(false) }
  var guidePicker by remember { mutableStateOf(false) }
+ var focusLessonId by remember { mutableStateOf<String?>(null) }
+ var lessonMenu by remember { mutableStateOf<Lesson?>(null) }
+ var rescheduleLesson by remember { mutableStateOf<Lesson?>(null) }
  var updateDownloadId by remember { mutableLongStateOf(-1L) }
  var exitArmed by remember { mutableStateOf(false) }
   var quote by remember { mutableStateOf("") }
@@ -167,7 +178,8 @@ class MainActivity:ComponentActivity(){
    "趣智校园","快递取件"->{subOrigin=if(section=="生活")"生活" else "首页";section=name}
    "生活","我的","课表"->{if(name=="课表")date=LocalDate.now();section=name}
    "教务系统","网上办事大厅"->openJwxtTool(activity,name)
-   "宿舍购电","故障报修"->Toast.makeText(activity,LifeLinks.openInWechatWeb(activity,LifeLinks.JDY),Toast.LENGTH_LONG).show()
+   "宿舍购电"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"购电入口：公众号->福建江夏学院->服务->智慧服务大厅->宿舍购电" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
+   "故障报修"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"报修入口：公众号->福建江夏学院->服务->智慧服务大厅->在线报修" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
    "乐校通"->LifeLinks.jumpLexiaotong(activity)
    "乐校通设置"->showLexSettings=true
    "学校官网"->openJwxtTool(activity,"学校官网")
@@ -216,7 +228,7 @@ class MainActivity:ComponentActivity(){
    ){
     listOf("首页","课表","生活","我的").forEach { item ->
      val icon=when(item){"首页"->"home";"课表"->"calendar";"生活"->"life";"工具"->"tools";else->"person"}
-     NavigationBarItem(selected=section==item,onClick={if(item=="课表")date=LocalDate.now();section=item},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
+     NavigationBarItem(selected=section==item,onClick={if(section!=item){hapticTap(activity);if(item=="课表")date=LocalDate.now();section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
     }
    }
   }){padding->
@@ -225,21 +237,10 @@ class MainActivity:ComponentActivity(){
       "课表"->WeekSchedule(plan,date,{date=it},padding,fg,secondary,bg,surface,onJwxt={openJwxt(activity)},onEditTerm={termDialog=true},
         onAdd={d->editor=Lesson(day=d.dayOfWeek.value);showEditor=true},
        onEdit={l->editor=l;showEditor=true},
-       onSkip={l->
-        val t=plan.currentTerm(date)
-        val day=date.toString()
-        fun setSkip(on:Boolean){
-         val terms=plan.terms.map{x->if(x.title==t.title)x.copy(lessons=x.lessons.map{if(it.id==l.id)it.copy(skip=if(on)it.skip+day else it.skip-day)else it})else x}
-         update(plan.copy(terms=terms))
-        }
-        setSkip(true)
-        uiScope.launch{
-         val res=snackbarHostState.showSnackbar("已停课：${l.name}（$day）","撤销",duration=SnackbarDuration.Long)
-         if(res==SnackbarResult.ActionPerformed)setSkip(false)
-        }
-       }
+       onSkip={l->lessonMenu=l},
+       focusLessonId=focusLessonId,onFocusEnd={focusLessonId=null}
      )
-    "首页"->HomePage(plan,date,fg,secondary,surface,padding,quote=quote,onAnnouncement={LifeLinks.openQqChannel(activity)?.let{Toast.makeText(activity,it,Toast.LENGTH_SHORT).show()}},onOpen={name->openShortcut(name)},onPickDate={date=it},onManage={editShortcuts=true},onManageGuides={guidePicker=true})
+    "首页"->HomePage(plan,date,fg,secondary,surface,padding,quote=quote,onOpen={name->openShortcut(name)},onPickDate={date=it},onManage={editShortcuts=true},onManageGuides={guidePicker=true},onLessonClick={d,l->date=d;focusLessonId=l.id;section="课表"},onOpenLearning={openXuexitong(activity)},tick=resumeTick)
     "生活"->LifePage(fg,secondary,surface,padding,onOpen={name->openShortcut(name)})
     "趣智校园"->QizhiPage(activity,fg,secondary,surface,padding)
     "快递取件"->ExpressPage(fg,secondary,surface,padding)
@@ -247,7 +248,7 @@ class MainActivity:ComponentActivity(){
     }
    }
   }
-  if(showEditor){val initial=editor?:Lesson(day=date.dayOfWeek.value);EditDialog(initial,close={showEditor=false},save={l->update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title){val exists=t.lessons.any{it.id==l.id};t.copy(lessons=if(exists)t.lessons.map{if(it.id==l.id)l else it}else t.lessons+l)}else t}));showEditor=false},delete={update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title)t.copy(lessons=t.lessons.filterNot{it.id==initial.id})else t}));showEditor=false})}
+  if(showEditor){val initial=editor?:Lesson(day=date.dayOfWeek.value);EditDialog(initial,close={showEditor=false},save={l->update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title){val exists=t.lessons.any{it.id==l.id};t.copy(lessons=if(exists)t.lessons.map{if(it.id==l.id)l else it}else t.lessons+l)}else t}));showEditor=false},delete={val backup=plan;update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title)t.copy(lessons=t.lessons.filterNot{it.id==initial.id})else t}));showEditor=false;uiScope.launch{val res=snackbarHostState.showSnackbar("已删除：${initial.name}","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}})}
   if(editShortcuts)ShortcutEditor(plan.commonServices,close={editShortcuts=false},save={update(plan.copy(commonServices=it));editShortcuts=false})
   updateInfo?.let{u->
    AlertDialog(
@@ -259,6 +260,63 @@ class MainActivity:ComponentActivity(){
      TextButton(onClick={ if(u.url.isNotBlank()){ if(canInstallUpdates(activity)){ updateDownloadId=startUpdateDownload(activity,u.url); if(!u.must)updateInfo=null } else { requestInstallPermission(activity); Toast.makeText(activity,"请允许安装未知应用后再次点「应用内下载」",Toast.LENGTH_LONG).show() } } }){Text("应用内下载")}
     }},
     dismissButton={ if(!u.must)TextButton(onClick={updateInfo=null}){Text("稍后")} }
+   )
+  }
+  lessonMenu?.let{l->
+   AlertDialog(onDismissRequest={lessonMenu=null},title={Text(l.name)},
+    text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+     Text("第${l.first}-${l.last}节 · 周${weekNames[l.day.coerceIn(1,7)-1]} · ${l.weeks}周",fontSize=13.sp,color=secondary)
+     if(l.room.isNotBlank())Text("教室：${l.room}",fontSize=13.sp,color=secondary)
+     if(l.teacher.isNotBlank())Text("教师：${l.teacher}",fontSize=13.sp,color=secondary)
+    }},
+    confirmButton={Row{
+     TextButton(onClick={
+      val term=plan.currentTerm(date);val w=term.week(date);val old=l.weeks;val newWeeks=removeWeek(old,w)
+      if(newWeeks==old){Toast.makeText(activity,"该周没有这门课",Toast.LENGTH_SHORT).show();lessonMenu=null}else{
+       val backup=plan
+       update(plan.copy(terms=plan.terms.map{t->if(t.title==term.title)t.copy(lessons=t.lessons.map{if(it.id==l.id)it.copy(weeks=newWeeks)else it})else t}))
+       lessonMenu=null
+       uiScope.launch{val res=snackbarHostState.showSnackbar("已停课：${l.name}（第${w}周已移除）","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}
+      }
+     }){Text("停课")}
+     TextButton(onClick={lessonMenu=null;rescheduleLesson=l}){Text("调课")}
+    }},
+    dismissButton={TextButton(onClick={lessonMenu=null}){Text("取消")}}
+   )
+  }
+  rescheduleLesson?.let{l->
+   val term=plan.currentTerm(date)
+   var targetDate by remember(l.id){mutableStateOf(date)}
+   var firstP by remember(l.id){mutableStateOf(l.first)}
+   var lastP by remember(l.id){mutableStateOf(l.last)}
+   AlertDialog(onDismissRequest={rescheduleLesson=null},title={Text("调课")},
+    text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("${l.name} · 原第${term.week(date)}周 周${weekNames[date.dayOfWeek.value-1]} ${l.first}-${l.last}节",fontSize=12.sp,color=secondary)
+     Row(verticalAlignment=Alignment.CenterVertically){
+      TextButton(onClick={targetDate=targetDate.minusWeeks(1)}){Text("◀ 周")}
+      Text("第${term.week(targetDate)}周",Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
+      TextButton(onClick={targetDate=targetDate.plusWeeks(1)}){Text("周 ▶")}
+     }
+     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){
+      listOf("一","二","三","四","五","六","日").forEachIndexed{i,name->FilterChip(targetDate.dayOfWeek.value==i+1,{targetDate=targetDate.monday().plusDays(i.toLong())},label={Text(name)},modifier=Modifier.padding(end=4.dp))}
+     }
+     OutlinedButton(onClick={
+      android.app.DatePickerDialog(activity,{_,y,m,d->targetDate=LocalDate.of(y,m+1,d)},targetDate.year,targetDate.monthValue-1,targetDate.dayOfMonth).show()
+     },modifier=Modifier.fillMaxWidth()){Text("具体日期：${targetDate}（与周次/周几同步）",fontSize=12.sp)}
+     Text("开始节次",fontSize=12.sp,color=secondary)
+     Row(Modifier.horizontalScroll(rememberScrollState())){(1..times.size).forEach{p->FilterChip(firstP==p,{firstP=p;if(lastP<p)lastP=p},label={Text("$p")},modifier=Modifier.padding(end=3.dp))}}
+     Text("结束节次",fontSize=12.sp,color=secondary)
+     Row(Modifier.horizontalScroll(rememberScrollState())){(firstP..times.size).forEach{p->FilterChip(lastP==p,{lastP=p},label={Text("$p")},modifier=Modifier.padding(end=3.dp))}}
+    }},
+    confirmButton={TextButton(onClick={
+     val backup=plan;val origWeek=term.week(date)
+     val orig=l.copy(weeks=removeWeek(l.weeks,origWeek))
+     val moved=l.copy(id=UUID.randomUUID().toString(),weeks="1-${term.count}",first=firstP,last=lastP,day=targetDate.dayOfWeek.value,date=targetDate.toString(),skip=emptySet())
+     update(plan.copy(terms=plan.terms.map{t->if(t.title==term.title)t.copy(lessons=t.lessons.map{if(it.id==l.id)orig else it}+moved)else t}))
+     rescheduleLesson=null
+     uiScope.launch{val res=snackbarHostState.showSnackbar("已调课：${l.name} → ${targetDate.monthValue}月${targetDate.dayOfMonth}日 第${firstP}-${lastP}节","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}
+    }){Text("调课")}},
+    dismissButton={TextButton(onClick={rescheduleLesson=null}){Text("取消")}}
    )
   }
   if(showLexSettings){LexiaotongSettingsDialog(onDismiss={showLexSettings=false})}
@@ -275,7 +333,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable private fun WeekSchedule(plan:Plan,date:LocalDate,setDate:(LocalDate)->Unit,padding:PaddingValues,fg:Color,secondary:Color,bg:Color,surface:Color,onJwxt:()->Unit,onEditTerm:()->Unit,onAdd:(LocalDate)->Unit,onEdit:(Lesson)->Unit,onSkip:(Lesson)->Unit){
+@Composable private fun WeekSchedule(plan:Plan,date:LocalDate,setDate:(LocalDate)->Unit,padding:PaddingValues,fg:Color,secondary:Color,bg:Color,surface:Color,onJwxt:()->Unit,onEditTerm:()->Unit,onAdd:(LocalDate)->Unit,onEdit:(Lesson)->Unit,onSkip:(Lesson)->Unit,focusLessonId:String?=null,onFocusEnd:()->Unit={}){
  val term=plan.currentTerm(date);val week=term.week(date).coerceIn(1,term.count);val monday=term.firstMonday().plusWeeks((week-1).toLong())
  var overlapGroup by remember{mutableStateOf<List<Pair<Lesson,Boolean>>?>(null)}
  Column(Modifier.fillMaxSize().padding(padding)){
@@ -342,7 +400,12 @@ class MainActivity:ComponentActivity(){
         val overlap=block.size>1
         val openAction={if(overlap)overlapGroup=block else onEdit(lesson)}
         val holdAction={if(overlap)overlapGroup=block else onSkip(lesson)}
-        Box(Modifier.offset(x=2.dp,y=top+2.dp).width(maxWidth-4.dp).height(height-4.dp).clip(RoundedCornerShape(7.dp)).background(cardBg).alpha(if(inWeek)1f else 0.65f).combinedClickable(onClick=openAction,onLongClick=holdAction)){
+        var flashOn by remember(focusLessonId,lesson.id){mutableStateOf(true)}
+        LaunchedEffect(focusLessonId,lesson.id){
+         if(focusLessonId==lesson.id){repeat(4){flashOn=false;delay(170);flashOn=true;delay(170)};onFocusEnd()}
+        }
+        val flashAlpha=if(focusLessonId==lesson.id&&!flashOn)0.25f else 1f
+        Box(Modifier.offset(x=2.dp,y=top+2.dp).width(maxWidth-4.dp).height(height-4.dp).clip(RoundedCornerShape(7.dp)).background(cardBg).alpha((if(inWeek)1f else 0.65f)*flashAlpha).combinedClickable(onClick=openAction,onLongClick=holdAction)){
          Column(Modifier.fillMaxSize()){
           Box(Modifier.fillMaxWidth().height(4.dp).background(border))
           Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal=2.dp,vertical=1.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
@@ -390,15 +453,78 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable private fun HomePage(plan:Plan,date:LocalDate,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,quote:String,onAnnouncement:()->Unit,onOpen:(String)->Unit,onPickDate:(LocalDate)->Unit,onManage:()->Unit,onManageGuides:()->Unit){
+@Composable private fun StudyRow(label:List<String>,items:List<XtNotice>,surface:Color,fg:Color,secondary:Color,onClick:(XtNotice)->Unit){
+ Row(Modifier.fillMaxWidth().heightIn(min=104.dp).padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+  Column(Modifier.width(34.dp),horizontalAlignment=Alignment.CenterHorizontally){label.forEach{Text(it,fontSize=14.sp,fontWeight=FontWeight.Bold,color=fg)}}
+  if(items.isEmpty())Text("暂无",Modifier.padding(start=8.dp),fontSize=12.sp,color=secondary)
+  LazyRow(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(horizontal=4.dp)){
+   itemsIndexed(items,key={i,n->"$i-${n.id}"}){_,n->
+    Surface(shape=RoundedCornerShape(14.dp),color=surface,tonalElevation=1.dp,modifier=Modifier.width(220.dp).height(116.dp).clickable{onClick(n)}){
+     Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+      Text(n.category,fontSize=10.sp,color=accent)
+      Text(n.title,fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=2)
+      if(n.content.isNotBlank())Text(n.content.take(60),fontSize=11.sp,color=secondary,maxLines=2)
+     }
+    }
+   }
+  }
+ }
+}
+
+@Composable private fun HomePage(plan:Plan,date:LocalDate,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,quote:String,onOpen:(String)->Unit,onPickDate:(LocalDate)->Unit,onManage:()->Unit,onManageGuides:()->Unit,onLessonClick:(LocalDate,Lesson)->Unit,onOpenLearning:()->Unit,tick:Int){
  var zoomGuide by remember{mutableStateOf<GuideImage?>(null)}
+ val ctx=androidx.compose.ui.platform.LocalContext.current
+ var notices by remember{mutableStateOf(XtStore.notices(ctx))}
+ var readIds by remember{mutableStateOf(XtStore.readIds(ctx))}
+ var archived by remember{mutableStateOf(XtStore.archivedIds(ctx))}
+ var loggedIn by remember{mutableStateOf(XtStore.cookies(ctx).isNotBlank())}
+ var showManage by remember{mutableStateOf(false)}
+ var manageShowAll by remember{mutableStateOf(false)}
+ var studyDetail by remember{mutableStateOf<XtNotice?>(null)}
+ var studyDetailIsHw by remember{mutableStateOf(true)}
+ var studyLoading by remember{mutableStateOf(false)}
+ var studyStatus by remember{mutableStateOf("")}
+ var undoNoticeId by remember{mutableStateOf<String?>(null)}
+ var undoNoticeTitle by remember{mutableStateOf("")}
+ var undoMarkRead by remember{mutableStateOf(false)}
+ fun archiveNotice(id:String,title:String,markRead:Boolean){
+  archived=archived+id; XtStore.setArchived(ctx,id,true)
+  if(markRead){readIds=readIds+id; XtStore.markRead(ctx,id)}
+  undoNoticeId=id; undoNoticeTitle=title; undoMarkRead=markRead
+ }
+ fun undoArchiveNotice(){
+  val id=undoNoticeId?:return
+  archived=archived-id; XtStore.setArchived(ctx,id,false)
+  if(undoMarkRead){readIds=readIds-id; XtStore.setRead(ctx,id,false)}
+  undoNoticeId=null
+ }
+ LaunchedEffect(undoNoticeId){ if(undoNoticeId!=null){delay(6000); undoNoticeId=null} }
+ suspend fun refreshStudy(){
+  val cookies=XtStore.cookies(ctx)
+  if(cookies.isBlank()){loggedIn=false;notices=emptyList();studyStatus="";return}
+  studyLoading=true
+  val (list,err)=fetchXuexitongNotices(cookies)
+  if(list!=null){
+   val old=notices.map{it.id}.toSet()
+   val fresh=list.filter{it.id !in old}
+   loggedIn=true;notices=list;XtStore.saveNotices(ctx,list);XtStore.saveLastSync(ctx)
+   readIds=XtStore.readIds(ctx);archived=XtStore.archivedIds(ctx);studyStatus=""
+   if(old.isNotEmpty()&&fresh.isNotEmpty())runCatching{notifyNewNotices(ctx,fresh)}
+  } else { loggedIn=false; studyStatus=err }
+  studyLoading=false
+ }
+ LaunchedEffect(tick){refreshStudy()}
+ LaunchedEffect(showManage){ if(showManage) manageShowAll=false }
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
    Spacer(Modifier.height(17.dp));Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(quote.ifBlank{"你好，今天也顺利"},fontSize=14.sp,color=secondary,maxLines=2);Text("${date.monthValue}月${date.dayOfMonth}日 · 星期${weekNames[date.dayOfWeek.value-1]}",fontSize=23.sp,fontWeight=FontWeight.Bold,color=fg)}}
   Spacer(Modifier.height(16.dp));SectionHeader("今日课程",fg,"查看课表"){onOpen("课表")}
-  val today=plan.on(date);Surface(shape=RoundedCornerShape(23.dp),color=surface,tonalElevation=1.dp){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+  val today=plan.on(date);val nowTime=java.time.LocalTime.now()
+  fun lStart(l:Lesson)=runCatching{java.time.LocalTime.parse(if(l.customStart.isNotBlank())l.customStart else times.getOrElse(l.first-1){times.last()}.substringBefore("-"))}.getOrDefault(java.time.LocalTime.MAX)
+  val nextId=today.filter{lStart(it).isAfter(nowTime)}.minByOrNull{lStart(it)}?.id
+  Surface(shape=RoundedCornerShape(23.dp),color=surface,tonalElevation=1.dp){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
    Text("今天有 ${today.size} 门课",fontSize=13.sp,color=accent,fontWeight=FontWeight.SemiBold)
    if(today.isEmpty())Text("没有课程安排，留些时间给自己。",color=secondary,fontSize=13.sp)
-   today.forEach{l->val st=times.getOrElse(l.first-1){""}.substringBefore("-");val en=times.getOrElse(l.last-1){""}.substringAfter("-");Row(Modifier.fillMaxWidth().clickable{onOpen("课表")}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.width(88.dp)){Text("${l.first}-${l.last}",color=accent,fontSize=12.sp,fontWeight=FontWeight.Bold);Text("$st-$en",color=secondary,fontSize=10.sp)};Column(Modifier.weight(1f)){Text(l.name,fontSize=14.sp,color=fg,fontWeight=FontWeight.Medium);Text(l.room,fontSize=12.sp,color=secondary)}}}
+   today.forEach{l->val st=if(l.customStart.isNotBlank())l.customStart else times.getOrElse(l.first-1){""}.substringBefore("-");val en=if(l.customEnd.isNotBlank())l.customEnd else times.getOrElse(l.last-1){""}.substringAfter("-");Row(Modifier.fillMaxWidth().clickable{onLessonClick(date,l)}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.width(88.dp)){Text("${l.first}-${l.last}",color=accent,fontSize=12.sp,fontWeight=FontWeight.Bold);Text("$st-$en",color=secondary,fontSize=10.sp)};Column(Modifier.weight(1f)){Text(l.name,fontSize=14.sp,color=fg,fontWeight=FontWeight.Medium);Text(l.room,fontSize=12.sp,color=secondary)};if(l.id==nextId)Text("下一节课",color=accent,fontSize=10.sp,fontWeight=FontWeight.SemiBold)}}
   }}
   Spacer(Modifier.height(22.dp));SectionHeader("常用服务",fg,"管理"){onManage()}
    plan.commonServices.chunked(3).forEachIndexed{rowIndex,row->
@@ -407,6 +533,14 @@ class MainActivity:ComponentActivity(){
      repeat(3-row.size){Spacer(Modifier.weight(1f))}
     }
    }
+  Spacer(Modifier.height(22.dp));SectionHeader("学习通知",fg,if(loggedIn)"管理" else "登录"){ if(loggedIn){manageShowAll=false;showManage=true} else onOpenLearning() }
+  if(studyLoading)Text("同步中…",fontSize=11.sp,color=secondary)
+  val homeHw=notices.filter{(it.category=="作业"||it.category=="考试") && it.id !in archived}
+  StudyRow(listOf("作","业"),homeHw,surface,fg,secondary){studyDetail=it;studyDetailIsHw=true}
+  if(undoNoticeId!=null)Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically){Text("已归档：$undoNoticeTitle",Modifier.weight(1f),fontSize=12.sp,color=fg,maxLines=1);TextButton(onClick={undoArchiveNotice()}){Text("撤销",fontSize=12.sp)}}
+  Spacer(Modifier.height(8.dp))
+  val homeInbox=notices.filter{it.id !in readIds && it.id !in archived}
+  StudyRow(listOf("收","件","箱"),homeInbox,surface,fg,secondary){studyDetail=it;studyDetailIsHw=false}
   Spacer(Modifier.height(22.dp));SectionHeader("必备指南",fg,"管理"){onManageGuides()}
   val homeGuides=plan.homeGuides.mapNotNull{Guides.byId(it)}
   if(homeGuides.isEmpty())Text("暂无展示图片，点击右上角「管理」添加",fontSize=12.sp,color=secondary,modifier=Modifier.padding(vertical=6.dp))
@@ -414,13 +548,41 @@ class MainActivity:ComponentActivity(){
    GuideImageCard(img){zoomGuide=img}
    Spacer(Modifier.height(10.dp))
   }
-  Spacer(Modifier.height(22.dp));Surface(onClick=onAnnouncement,shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){HubIcon("announcement",Modifier.size(21.dp),accent);Spacer(Modifier.width(10.dp));Column{Text("校园公告",fontWeight=FontWeight.SemiBold,color=fg);Text("点击加入 QQ 频道查看公告",fontSize=12.sp,color=secondary,maxLines=4);Text("点击进入 QQ 频道",fontSize=10.sp,color=accent)}}}
   Spacer(Modifier.height(14.dp))
  }
  zoomGuide?.let{GuideZoomDialog(it){zoomGuide=null}}
+ studyDetail?.let{n->
+  AlertDialog(onDismissRequest={studyDetail=null},title={Text(n.title)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("${n.category} · ${listOf(n.sender,n.time).filter{it.isNotBlank()}.joinToString(" · ")}",fontSize=12.sp,color=secondary)
+   if(n.content.isNotBlank())Text(n.content,fontSize=13.sp,color=fg)
+  }},
+  dismissButton={TextButton(onClick={studyDetail=null}){Text("关闭")}},
+  confirmButton={TextButton(onClick={
+   val cur=studyDetail; studyDetail=null
+   if(cur!=null){ if(studyDetailIsHw) archiveNotice(cur.id,cur.title,true) else archiveNotice(cur.id,cur.title,true) }
+  }){Text(if(studyDetailIsHw)"已完成" else "已读")}})
+ }
+ if(showManage){
+  val uid=runCatching{java.net.URLDecoder.decode(XtStore.cookies(ctx).split(';').map{it.trim()}.firstOrNull{it.startsWith("_uid=")||it.startsWith("UID=")}?.substringAfter('=').orEmpty(),"UTF-8")}.getOrDefault("")
+  AlertDialog(onDismissRequest={showManage=false},title={Text("学习通账号管理")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("个人学习通信息",fontWeight=FontWeight.SemiBold)
+   Text("登录状态：已登录",fontSize=13.sp)
+   Text("UID：${uid.ifBlank{"（未获取到）"}}",fontSize=13.sp)
+   Text("通知缓存：${notices.size} 条（未读 ${notices.count{it.id !in readIds && it.id !in archived}} / 归档 ${archived.size}）",fontSize=13.sp)
+   val last=XtStore.lastSync(ctx)
+   Text("上次同步：${if(last>0)java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.CHINA).format(java.util.Date(last)) else "尚未同步"}",fontSize=12.sp,color=secondary)
+   val archivedList=notices.filter{it.id in archived}
+   if(archivedList.isNotEmpty()){
+    Spacer(Modifier.height(4.dp));Text("归档通知（最近 ${minOf(3,archivedList.size)} 条）",fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+    (if(manageShowAll) archivedList else archivedList.take(3)).forEach{n->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(n.title,Modifier.weight(1f),fontSize=12.sp,maxLines=1);TextButton(onClick={archived=archived-n.id;XtStore.toggleArchive(ctx,n.id)}){Text("取消归档",fontSize=11.sp)}}}
+    if(archivedList.size>3)TextButton(onClick={manageShowAll=!manageShowAll}){Text(if(manageShowAll)"收起" else "查看更多（共 ${archivedList.size} 条）",fontSize=12.sp)}
+   }
+   Text("退出会清空学习通 Cookie、通知缓存、已读与归档记录等全部本地敏感信息（不影响课表与快递数据）。",fontSize=11.sp,color=secondary)
+  }},confirmButton={TextButton(onClick={showManage=false}){Text("关闭")}},dismissButton={TextButton(onClick={XtStore.clearAll(ctx);loggedIn=false;notices=emptyList();readIds=emptySet();archived=emptySet();studyStatus="";showManage=false}){Text("退出账号",color=MaterialTheme.colorScheme.error)}})
+ }
 }
 
-@Composable private fun SectionHeader(title:String,fg:Color,action:String?=null,onAction:()->Unit){Row(Modifier.fillMaxWidth().padding(bottom=10.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg);if(action!=null)TextButton(onClick=onAction){Text(action,fontSize=12.sp)}}}
+@Composable private fun SectionHeader(title:String,fg:Color,action:String?=null,onAction:()->Unit={}){Row(Modifier.fillMaxWidth().padding(bottom=10.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg);if(action!=null)TextButton(onClick=onAction){Text(action,fontSize=12.sp)}}}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun ServiceCard(name:String,modifier:Modifier,fg:Color,secondary:Color,surface:Color,onLongClick:(()->Unit)?=null,onClick:()->Unit){
@@ -442,6 +604,7 @@ class MainActivity:ComponentActivity(){
   text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState())){
    Text("勾选要显示的快捷方式；按住右侧三条横杠拖动排序，靠前的显示在前。",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
    items.forEach{id->
+    key(id){
     Row(Modifier.fillMaxWidth().height(rowHeight).alpha(if(dragging==id)0.6f else 1f),verticalAlignment=Alignment.CenterVertically){
      Row(Modifier.weight(1f).clickable{selected=if(id in selected)selected-id else selected+id},verticalAlignment=Alignment.CenterVertically){
       Checkbox(id in selected,{checked->selected=if(checked)selected+id else selected-id})
@@ -469,6 +632,7 @@ class MainActivity:ComponentActivity(){
        onDragCancel={dragging=null;dragOffset=0f}
       )
      },contentAlignment=Alignment.Center){HubIcon("menu",Modifier.size(20.dp),MaterialTheme.colorScheme.onSurfaceVariant)}
+    }
     }
    }
   }},
@@ -515,6 +679,7 @@ class MainActivity:ComponentActivity(){
 }
 @Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit,tick:Int){
  var showDebugSched by remember{mutableStateOf(false)}
+ var showCourseTest by remember{mutableStateOf(false)}
  var debugResult by remember{mutableStateOf("")}
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("我的",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
@@ -522,12 +687,12 @@ class MainActivity:ComponentActivity(){
   Spacer(Modifier.height(13.dp))
   Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","permissions"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("权限设置",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it){ensureNotificationPermission(activity);ensureExactAlarmPermission(activity)}}
+   Text("课程提醒",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("上课提醒",plan.enabled,fg){update(plan.copy(enabled=it));if(it){ensureNotificationPermission(activity);ensureExactAlarmPermission(activity)}}
    Row(verticalAlignment=Alignment.CenterVertically){
-    Text("上课提前提醒",Modifier.width(86.dp),fontSize=13.sp,color=fg)
+    Text("课前提醒",Modifier.width(72.dp),fontSize=13.sp,color=fg)
     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
      val startVal=if(plan.start)plan.minutes.coerceAtLeast(0) else -1
-     listOf("关闭" to -1,"立即" to 0,"5分" to 5,"10分" to 10,"15分" to 15,"20分" to 20,"30分" to 30).forEach{(label,v)->
+     listOf("关闭" to -1,"5分" to 5,"10分" to 10,"15分" to 15,"20分" to 20,"25分" to 25,"30分" to 30,"40分" to 40,"50分" to 50,"60分" to 60,"90分" to 90,"120分" to 120).forEach{(label,v)->
       FilterChip(startVal==v,{if(v<0)update(plan.copy(start=false)) else update(plan.copy(start=true,minutes=v))},label={Text(label,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))
      }
     }
@@ -547,15 +712,19 @@ class MainActivity:ComponentActivity(){
     val hp=plan.summaryTime.split(":");val hh=hp.getOrNull(0)?.toIntOrNull()?:21;val mm=hp.getOrNull(1)?.toIntOrNull()?:0
     TextButton(onClick={
      android.app.TimePickerDialog(activity,{_,h,m->update(plan.copy(summaryTime=String.format(Locale.CHINA,"%02d:%02d",h,m)))},hh,mm,true).show()
-    },enabled=plan.enabled&&plan.summary){Text(plan.summaryTime,fontSize=13.sp)}
+    },enabled=plan.summary){Text(plan.summaryTime,fontSize=13.sp)}
    }
     Row(verticalAlignment=Alignment.CenterVertically){Text("提示方式",Modifier.width(72.dp),fontSize=13.sp,color=fg);Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){listOf("强","中","弱").forEachIndexed{i,s->FilterChip(plan.sound==i,{update(plan.copy(sound=i));Toast.makeText(activity,when(i){0->"强：响铃、震动、锁屏、横幅、桌面角标";1->"中：震动、锁屏、横幅";else->"弱：静音、锁屏、横幅"},Toast.LENGTH_SHORT).show()},label={Text(s,maxLines=1,softWrap=false)},modifier=Modifier.padding(end=5.dp))}}}
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={
-     ensureNotificationPermission(activity)
-     sendTestNotification(activity)
-     Toast.makeText(activity,"已发送测试通知，请在通知栏查看",Toast.LENGTH_SHORT).show()
-    }){Text("测试通知",fontSize=13.sp)}
-     OutlinedButton(onClick={showDebugSched=true}){Text("定时测试",fontSize=13.sp)}}
+    Text("若锁屏、横幅、响铃、震动通知没有生效，请到系统「应用信息 → 通知」中对应开启。",fontSize=11.sp,color=secondary)
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     OutlinedButton(onClick={
+      ensureNotificationPermission(activity)
+      sendTestNotification(activity)
+      Toast.makeText(activity,"已发送测试通知，请在通知栏查看",Toast.LENGTH_SHORT).show()
+     },modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("测试通知",fontSize=12.sp,maxLines=1,softWrap=false)}
+     OutlinedButton(onClick={showDebugSched=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("定时测试",fontSize=12.sp,maxLines=1,softWrap=false)}
+     OutlinedButton(onClick={showCourseTest=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("课程测试",fontSize=12.sp,maxLines=1,softWrap=false)}
+    }
     val schedPrefs=activity.getSharedPreferences("scheduled_alerts",0)
     val schedCount=schedPrefs.getInt("count",0)
     val schedNext=schedPrefs.getString("next","").orEmpty()
@@ -574,6 +743,16 @@ class MainActivity:ComponentActivity(){
   Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","about"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("关于与开源致谢",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
+  Spacer(Modifier.height(13.dp));Surface(onClick={
+   val mail=Intent(Intent.ACTION_SEND).apply{
+    type="message/rfc822"
+    putExtra(Intent.EXTRA_EMAIL,arrayOf("erwuliang@qq.com"))
+    putExtra(Intent.EXTRA_SUBJECT,"江夏校园通反馈与建议")
+    putExtra(Intent.EXTRA_TEXT,"")
+   }
+   val ok=runCatching{activity.startActivity(Intent.createChooser(mail,"选择邮件应用发送反馈"))}.isSuccess
+   if(!ok)Toast.makeText(activity,"欢迎向该邮箱提出任何宝贵的意见：erwuliang@qq.com",Toast.LENGTH_LONG).show()
+  },shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("反馈与建议",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","privacy"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("声明与隐私边界",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(15.dp))
  }
@@ -602,6 +781,43 @@ class MainActivity:ComponentActivity(){
     showDebugSched=false
    }){Text("排程")}},
    dismissButton={TextButton(onClick={showDebugSched=false}){Text("取消")}}
+  )
+ }
+ if(showCourseTest){
+  var ctTitle by remember{mutableStateOf("测试课程")}
+  var ctStart by remember{mutableStateOf(LocalTime.now().plusMinutes(1).withSecond(0).withNano(0))}
+  var ctEnd by remember{mutableStateOf(LocalTime.now().plusMinutes(6).withSecond(0).withNano(0))}
+  val tf=java.time.format.DateTimeFormatter.ofPattern("HH:mm",Locale.CHINA)
+  AlertDialog(
+   onDismissRequest={showCourseTest=false},
+   title={Text("课程测试（今天）")},
+   text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedTextField(ctTitle,{ctTitle=it},label={Text("标题")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     OutlinedButton(onClick={
+      android.app.TimePickerDialog(activity,{_,h,m->ctStart=LocalTime.of(h,m);if(!ctEnd.isAfter(ctStart))ctEnd=ctStart.plusMinutes(5)},ctStart.hour,ctStart.minute,true).show()
+     },modifier=Modifier.weight(1f)){Text("开始 ${ctStart.format(tf)}",fontSize=12.sp)}
+     OutlinedButton(onClick={
+      android.app.TimePickerDialog(activity,{_,h,m->ctEnd=LocalTime.of(h,m)},ctEnd.hour,ctEnd.minute,true).show()
+     },modifier=Modifier.weight(1f)){Text("结束 ${ctEnd.format(tf)}",fontSize=12.sp)}
+    }
+    Text("将向今天的课表添加一门测试课程，用于验证上课提醒与下课提醒；测试后可到课表删除。若已开启「上课提前提醒」而开始时间距现在不足提前分钟数，该次上课提醒会因时间已过被跳过。",fontSize=11.sp,color=secondary)
+   }},
+   confirmButton={TextButton(onClick={
+    val t=ctTitle.trim().ifBlank{"测试课程"}
+    if(!ctEnd.isAfter(ctStart)){Toast.makeText(activity,"结束时间需晚于开始时间",Toast.LENGTH_SHORT).show()}else{
+     val starts=times.map{LocalTime.parse(it.substringBefore('-'))}
+     val ends=times.map{LocalTime.parse(it.substringAfter('-'))}
+     fun nearest(arr:List<LocalTime>,t:LocalTime):Int=arr.indices.minByOrNull{Math.abs(arr[it].toSecondOfDay()-t.toSecondOfDay())}?.plus(1)?:1
+     var first=nearest(starts,ctStart);var last=nearest(ends,ctEnd);if(last<first)last=first
+     val term=plan.currentTerm()
+     val lesson=Lesson(name=t,weeks="1-${term.count}",first=first,last=last,day=LocalDate.now().dayOfWeek.value,date=LocalDate.now().toString(),customStart=ctStart.format(tf),customEnd=ctEnd.format(tf))
+     update(plan.copy(terms=plan.terms.map{if(it.title==term.title)it.copy(lessons=it.lessons+lesson)else it}))
+     showCourseTest=false
+     Toast.makeText(activity,"已添加今天的测试课程：${ctStart.format(tf)}-${ctEnd.format(tf)}",Toast.LENGTH_LONG).show()
+    }
+   }){Text("添加")}},
+   dismissButton={TextButton(onClick={showCourseTest=false}){Text("取消")}}
   )
  }
 }
@@ -724,6 +940,14 @@ private fun installDownloadedUpdate(activity:Activity):Boolean{
  return runCatching{activity.startActivity(intent);true}.getOrDefault(false)
 }
 
+/** 通知权限首次授予后，把三档通知渠道重置为默认（强：响铃/震动/锁屏/横幅/角标），尽量省去用户再进通知设置逐项开启。 */
+internal fun ensureNotificationDefaults(activity:Activity){
+ val prefs=activity.getSharedPreferences("hub_notif",0)
+ val granted=NotificationManagerCompat.from(activity).areNotificationsEnabled()
+ if(granted&&!prefs.getBoolean("granted",false)){runCatching{resetNotificationChannels(activity)}}
+ prefs.edit().putBoolean("granted",granted).apply()
+}
+
 internal fun ensureNotificationPermission(activity:Activity){
  if(Build.VERSION.SDK_INT<33)return
  if(ContextCompat.checkSelfPermission(activity,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -748,4 +972,29 @@ internal fun ensureExactAlarmPermission(activity:Activity){
  val am=activity.getSystemService(AlarmManager::class.java)?:return
  if(am.canScheduleExactAlarms())return
  runCatching{activity.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:${activity.packageName}")))}.onFailure{}
+}
+
+/** 从周次表达式中移除某一周（如 2-6,9-19 移除 17 → 2-6,9-16,18-19）。 */
+fun removeWeek(weeks:String,week:Int):String{
+    val parts=mutableListOf<String>()
+    weeks.split(',').forEach{raw->
+        val t=raw.trim();if(t.isEmpty())return@forEach
+        val a=t.substringBefore('-').toIntOrNull()?:return@forEach
+        val b=t.substringAfter('-',t).toIntOrNull()?:a
+        if(week<a||week>b){parts+=t}
+        else{
+            if(a<=week-1)parts+=if(a==week-1)"$a" else "$a-${week-1}"
+            if(week+1<=b)parts+=if(week+1==b)"$b" else "${week+1}-$b"
+        }
+    }
+    return parts.joinToString(",")
+}
+
+/** 底部栏切换时的轻微触感反馈。 */
+private fun hapticTap(activity:android.app.Activity){
+ runCatching{
+  val v=activity.getSystemService(android.os.Vibrator::class.java)
+  if(android.os.Build.VERSION.SDK_INT>=26)v?.vibrate(android.os.VibrationEffect.createOneShot(15,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+  else @Suppress("DEPRECATION") v?.vibrate(15)
+ }
 }

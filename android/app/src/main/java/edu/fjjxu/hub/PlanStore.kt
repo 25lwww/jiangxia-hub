@@ -10,7 +10,16 @@ import java.time.LocalDate
 
 object PlanStore {
     private val json=Json { ignoreUnknownKeys=true; encodeDefaults=true }
-    fun load(c:Context):Plan = runCatching { json.decodeFromString<Plan>(c.getSharedPreferences("plan",0).getString("data","")!!) }.getOrElse { Plan() }.let{ p -> if(p.terms.any{it.count!=25}) p.copy(terms=p.terms.map{it.copy(count=25)}) else p }
+    fun load(c:Context):Plan {
+        val sp=c.getSharedPreferences("plan",0)
+        val p=runCatching { json.decodeFromString<Plan>(sp.getString("data","")!!) }.getOrElse { Plan() }.let{ p -> if(p.terms.any{it.count!=25}) p.copy(terms=p.terms.map{it.copy(count=25)}) else p }
+        if(!sp.getBoolean("defaults_v2",false)){
+            val np=p.copy(enabled=true,start=true,minutes=10,end=true,endMinutes=0,summary=true,summaryTime="21:00",sound=0,full=false,showOtherWeeks=false,theme=0)
+            sp.edit().putString("data",json.encodeToString(np)).putBoolean("defaults_v2",true).apply()
+            return np
+        }
+        return p
+    }
     fun save(c:Context,p:Plan) {
         c.getSharedPreferences("plan",0).edit().putString("data",json.encodeToString(p)).apply()
         Thread({ reschedule(c); refreshWidgets(c) },"hub-plan-save").start()

@@ -43,6 +43,13 @@ object LifeLinks {
 
     fun openQqChannel(c:Context):String?=if(openUri(c,QQ_CHANNEL))null else "无法打开 QQ 频道链接"
 
+    /** 直接拉起微信首页（购电 / 报修入口都在公众号里）。 */
+    fun openWechat(c:Context):Boolean{
+        val launch=c.packageManager.getLaunchIntentForPackage("com.tencent.mm")?:return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching{c.startActivity(launch);true}.getOrDefault(false)
+    }
+
     fun openLexiaotongAlipay(c:Context):String?{
         if(openUri(c,LEX_ALIPAY))return null
         if(openUri(c,LEX_ALIPAY_FALLBACK))return null

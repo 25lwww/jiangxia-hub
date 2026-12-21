@@ -54,7 +54,7 @@ object AppMeta {
                     else if(!LifeLinks.openUri(activity,AppMeta.GITHUB_REPO))Toast.makeText(activity,"无法打开 GitHub 仓库",Toast.LENGTH_SHORT).show()
                 }){Text("GitHub仓库")}
             }
-            listOf("CampusHub-User" to "https://github.com/qianyumeng0228/CampusHub-User","WUTer-pocket" to "https://github.com/adrian147258/WUTer-pocket","Android Design System Skills" to "https://github.com/Yang-Ya-Chao/android-design-system-skills","FolkPatch" to "https://github.com/LyraVoid/FolkPatch","QuickJump" to "https://github.com/chuhe0719/QuickJump","LinYu" to "https://github.com/yehu-imei/linyu","GKD" to "https://github.com/gkd-kit/gkd").forEach{(label,url)->
+            listOf("CampusHub-User" to "https://github.com/qianyumeng0228/CampusHub-User","WUTer-pocket" to "https://github.com/adrian147258/WUTer-pocket","Android Design System Skills" to "https://github.com/Yang-Ya-Chao/android-design-system-skills","FolkPatch" to "https://github.com/LyraVoid/FolkPatch","QuickJump" to "https://github.com/chuhe0719/QuickJump","LinYu" to "https://github.com/yehu-imei/linyu","GKD" to "https://github.com/gkd-kit/gkd","ZZUPocket" to "https://github.com/3beuml/ZZUPocket","PalmZZU" to "https://github.com/Hutong1337/PalmZZU","Schedule" to "https://gitcode.com/2401_87059416/Schedule","shangkeschedule" to "https://github.com/qiqqqqq517/shangkeschedule","轻屿课表" to "https://github.com/Mutx163/mikcb").forEach{(label,url)->
                 TextButton(onClick={LifeLinks.openUri(activity,url)}){Text(label,fontSize=12.sp)}
             }
         }

@@ -11,7 +11,8 @@ fun stableColor(name:String):Int=((name.hashCode() and Int.MAX_VALUE)%11)
 @Serializable data class Lesson(
     val id:String=UUID.randomUUID().toString(), val name:String="", val room:String="", val teacher:String="",
     val weeks:String="1-21", val first:Int=1,val last:Int=2,val day:Int=1,val color:Int=0,
-    val note:String="",val parity:Int=0,val date:String="",val skip:Set<String> = emptySet()
+    val note:String="",val parity:Int=0,val date:String="",val skip:Set<String> = emptySet(),
+    val customStart:String="",val customEnd:String=""
 ) {
     fun matches(d:LocalDate,w:Int):Boolean {
         if(d.toString() in skip) return false
@@ -43,7 +44,7 @@ fun stableColor(name:String):Int=((name.hashCode() and Int.MAX_VALUE)%11)
         }.sortedWith(compareBy<Pair<Lesson,Boolean>>{!it.second}.thenBy{it.first.first})
     }
 }
-@Serializable data class Plan(val terms:List<Term> = listOf(Term()),val activeTerm:String="",val enabled:Boolean=true,val strong:Boolean=false,val start:Boolean=false,val end:Boolean=false,val minutes:Int=10,val endMinutes:Int=0,val sound:Int=0,val weekend:Boolean=true,val theme:Int=0,val full:Boolean=false,val showOtherWeeks:Boolean=false,val commonServices:List<String> = listOf("趣智校园","快递取件","乐校通"),val homeGuides:List<String> = listOf("map_1"),val summary:Boolean = true,val summaryTime:String = "21:00") {
+@Serializable data class Plan(val terms:List<Term> = listOf(Term()),val activeTerm:String="",val enabled:Boolean=true,val strong:Boolean=false,val start:Boolean=true,val end:Boolean=true,val minutes:Int=10,val endMinutes:Int=0,val sound:Int=0,val weekend:Boolean=true,val theme:Int=0,val full:Boolean=false,val showOtherWeeks:Boolean=false,val commonServices:List<String> = listOf("趣智校园","快递取件","乐校通"),val homeGuides:List<String> = listOf("map_1"),val summary:Boolean = true,val summaryTime:String = "21:00") {
     fun currentTerm(today:LocalDate=LocalDate.now()):Term = terms.firstOrNull { it.title==activeTerm } ?: terms.firstOrNull { val start=it.firstMonday(); val end=start.plusWeeks(it.count.toLong()); !today.isBefore(start)&&today.isBefore(end) } ?: terms.first()
     fun on(d:LocalDate)=currentTerm(d).on(d)
 }
