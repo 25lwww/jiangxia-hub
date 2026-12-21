@@ -47,6 +47,27 @@ final class XtStoreIOS: ObservableObject {
         UserDefaults.standard.removeObject(forKey: key)
     }
     var loggedIn: Bool { !cookies.isEmpty }
+    func exportBackup() -> [String: Any] {
+        let arr: [[String: Any]] = notices.compactMap { n in
+            guard let d = try? JSONEncoder().encode(n), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+            return o
+        }
+        return ["notices": arr, "readIds": Array(readIds), "archivedIds": Array(archivedIds), "lastSync": lastSync]
+    }
+    func importBackup(_ o: [String: Any], overwrite: Bool) {
+        var incoming: [XtNoticeIOS] = []
+        if let arr = o["notices"] as? [[String: Any]] {
+            for item in arr {
+                if let d = try? JSONSerialization.data(withJSONObject: item), let n = try? JSONDecoder().decode(XtNoticeIOS.self, from: d) { incoming.append(n) }
+            }
+        }
+        notices = overwrite ? incoming : (notices + incoming).reduce(into: [XtNoticeIOS]()) { acc, n in if !acc.contains(where: { $0.id == n.id }) { acc.append(n) } }
+        let rd = Set((o["readIds"] as? [String]) ?? [])
+        let ad = Set((o["archivedIds"] as? [String]) ?? [])
+        if overwrite { readIds = rd; archivedIds = ad; lastSync = (o["lastSync"] as? Double) ?? 0 }
+        else { readIds.formUnion(rd); archivedIds.formUnion(ad) }
+        save()
+    }
     var uid: String {
         for part in cookies.split(separator: ";") {
             let kv = part.trimmingCharacters(in: .whitespaces).split(separator: "=", maxSplits: 1)

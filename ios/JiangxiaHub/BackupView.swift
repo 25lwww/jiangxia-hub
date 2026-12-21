@@ -348,6 +348,7 @@ struct BackupPanel: View {
                         store.replace(applyMergePayload(store.plan, payload: payload))
                         applyCredentials(payload)
                         applyPickupPayload(payload, overwrite: false)
+                        applyXuexitongPayload(payload, overwrite: false)
                         applyQizhiFavorites(payload, overwrite: false)
                         sheet = nil
                         message = "导入完成（合并）"
@@ -358,6 +359,7 @@ struct BackupPanel: View {
                         store.replace(applyOverwritePayload(store.plan, payload: payload))
                         applyCredentials(payload)
                         applyPickupPayload(payload, overwrite: true)
+                        applyXuexitongPayload(payload, overwrite: true)
                         applyQizhiFavorites(payload, overwrite: true)
                         sheet = nil
                         message = "导入完成（覆盖）"
@@ -429,6 +431,9 @@ struct BackupPanel: View {
         if let s = payload["pickupAccounts"] as? String {
             PickupPlatformsIOS.shared.importAccounts(s)
         }
+        if let c = payload["xuexitongCookies"] as? String, !c.isEmpty {
+            XtStoreIOS.shared.cookies = c; XtStoreIOS.shared.save()
+        }
     }
 
     private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
@@ -492,6 +497,9 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[
         payload["pickupItems"] = items.map { ["id": $0.id, "platform": $0.platform, "station": $0.station, "code": $0.code, "time": $0.time, "picked": $0.picked, "pickedAt": $0.pickedAt] as [String: Any] }
         payload["pickupRetentionDays"] = PickupStoreIOS.retentionDays()
     }
+    if parts.contains("xuexitong") {
+        payload["xuexitongData"] = XtStoreIOS.shared.exportBackup()
+    }
     if parts.contains("credentials") {
         if let s = QizhiAPI.savedSession() {
             payload["qizhiSession"] = [
@@ -501,6 +509,7 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[
         }
         payload["webCookies"] = webCookies
         payload["pickupAccounts"] = PickupPlatformsIOS.shared.exportAccounts()
+        payload["xuexitongCookies"] = XtStoreIOS.shared.cookies
     }
     return payload
 }
@@ -510,6 +519,11 @@ private func backupPayloadSummary(_ payload: [String: Any]) -> (Int, Int) {
     var lessons = 0
     for t in arr { lessons += (t["lessons"] as? [[String: Any]])?.count ?? 0 }
     return (arr.count, lessons)
+}
+
+private func applyXuexitongPayload(_ payload: [String: Any], overwrite: Bool) {
+    guard let data = payload["xuexitongData"] as? [String: Any] else { return }
+    XtStoreIOS.shared.importBackup(data, overwrite: overwrite)
 }
 
 private func applyPickupPayload(_ payload: [String: Any], overwrite: Bool) {
