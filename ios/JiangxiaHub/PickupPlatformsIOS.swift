@@ -1,0 +1,141 @@
+import Foundation
+import CryptoKit
+import Security
+
+/// iOS 快递平台账号管理：凭证用 Keychain 密钥 + AES-GCM 加密后保存在 UserDefaults。
+final class PickupPlatformsIOS {
+    static let shared = PickupPlatformsIOS()
+    let taobao = TBTaobaoAdapter()
+    let pdd = PDDAdapter()
+    let sf = SFAdapter()
+    private let keyTag = "edu.fjjxu.hub.pickup.accounts.key"
+
+    private func key() -> SymmetricKey {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: keyTag, kSecReturnData as String: true]
+        var out: CFTypeRef?
+        if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data { return SymmetricKey(data: d) }
+        let k = SymmetricKey(size: .bits256)
+        let raw = k.withUnsafeBytes { Data($0) }
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: keyTag, kSecValueData as String: raw]
+        SecItemDelete(add as CFDictionary); SecItemAdd(add as CFDictionary, nil)
+        return k
+    }
+    private func loadData<T: Decodable>(_ name: String, as type: T.Type) -> T? {
+        guard let raw = UserDefaults.standard.data(forKey: "pickup_acc_" + name),
+              let box = try? AES.GCM.SealedBox(combined: raw), let plain = try? AES.GCM.open(box, using: key()) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: plain)
+    }
+    private func saveData<T: Encodable>(_ name: String, _ value: T) {
+        guard let plain = try? JSONEncoder().encode(value), let sealed = try? AES.GCM.seal(plain, using: key()), let combined = sealed.combined else { return }
+        UserDefaults.standard.set(combined, forKey: "pickup_acc_" + name)
+    }
+    var hasTaobao: Bool { loadData("taobao", as: TBPickupCredential.self) != nil }
+    var hasPdd: Bool { loadData("pdd", as: PDDCredential.self) != nil }
+    var hasSf: Bool { loadData("sf", as: SFPickupCredential.self) != nil }
+
+    func sendCode(_ platform: String, phone: String) async throws {
+        switch platform {
+        case "taobao": try await taobao.sendSmsCode(phone: phone)
+        case "pdd": try await pdd.sendSmsCode(phone: phone)
+        default: try await sf.sendSmsCode(phone: phone)
+        }
+    }
+    func login(_ platform: String, phone: String, code: String) async throws {
+        switch platform {
+        case "taobao": saveData("taobao", try await taobao.loginWithSmsCode(phone: phone, code: code))
+        case "pdd": saveData("pdd", try await pdd.loginWithSmsCode(phone: phone, code: code))
+        default: saveData("sf", try await sf.loginWithSmsCode(phone: phone, code: code))
+        }
+    }
+    func syncAll() async -> String {
+        var msgs: [String] = []
+        if let c = loadData("taobao", as: TBPickupCredential.self) {
+            do {
+                _ = try await taobao.checkAlive(credential: c)
+                var page = 1; var n = 0
+                while page <= 10 {
+                    let list = try await taobao.fetchExpressList(credential: c, page: page)
+                    if list.isEmpty { break }
+                    for p in list {
+                        var code = p.code
+                        if code.isEmpty { code = (try? await taobao.fetchPickupCode(credential: c, item: p)) ?? "" }
+                        if !code.isEmpty { PickupStoreIOS.upsert(platform: "淘宝", station: p.station, code: code, time: Double(p.arrivedAt) / 1000.0, picked: p.pickedAt != nil); n += 1 }
+                    }
+                    if list.count < taobao.pageSize { break }; page += 1
+                }
+                msgs.append("淘宝: \(n) 条")
+            } catch { msgs.append("淘宝: \(error.localizedDescription)") }
+        }
+        if let c = loadData("pdd", as: PDDCredential.self) {
+            do {
+                _ = try await pdd.checkAlive(c)
+                var page = 1; var n = 0
+                while page <= 10 {
+                    let list = try await pdd.fetchExpressList(c, page: page)
+                    if list.isEmpty { break }
+                    for p in list {
+                        var code = p.code
+                        if code.isEmpty { code = (try? await pdd.fetchPickupCode(c, item: p)) ?? "" }
+                        if !code.isEmpty { PickupStoreIOS.upsert(platform: "拼多多", station: p.station, code: code, time: Double(p.arrivedAt) / 1000.0, picked: p.pickedAt != nil); n += 1 }
+                    }
+                    if list.count < pdd.pageSize { break }; page += 1
+                }
+                msgs.append("拼多多: \(n) 条")
+            } catch { msgs.append("拼多多: \(error.localizedDescription)") }
+        }
+        if let c = loadData("sf", as: SFPickupCredential.self) {
+            do {
+                _ = try await sf.checkAlive(credential: c)
+                var page = 1; var n = 0
+                while page <= 10 {
+                    let list = try await sf.fetchExpressList(credential: c, page: page)
+                    if list.isEmpty { break }
+                    for p in list {
+                        var code = p.code
+                        if code.isEmpty { code = (try? await sf.fetchPickupCode(credential: c, item: p)) ?? "" }
+                        if !code.isEmpty { PickupStoreIOS.upsert(platform: "顺丰", station: p.station, code: code, time: Double(p.arrivedAt) / 1000.0, picked: p.pickedAt != nil); n += 1 }
+                    }
+                    if list.count < sf.pageSize { break }; page += 1
+                }
+                msgs.append("顺丰: \(n) 条")
+            } catch { msgs.append("顺丰: \(error.localizedDescription)") }
+        }
+        return msgs.isEmpty ? "还没有登录任何平台账号" : "同步完成：" + msgs.joined(separator: "；")
+    }
+    func exportAccounts() -> String {
+        var out: [String: String] = [:]
+        if let c = loadData("taobao", as: TBPickupCredential.self), let d = try? JSONEncoder().encode(c) { out["taobao"] = d.base64EncodedString() }
+        if let c = loadData("pdd", as: PDDCredential.self), let d = try? JSONEncoder().encode(c) { out["pdd"] = d.base64EncodedString() }
+        if let c = loadData("sf", as: SFPickupCredential.self), let d = try? JSONEncoder().encode(c) { out["sf"] = d.base64EncodedString() }
+        return (try? JSONSerialization.data(withJSONObject: out)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+    func importAccounts(_ json: String) {
+        guard let data = json.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return }
+        if let s = obj["taobao"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(TBPickupCredential.self, from: d) { saveData("taobao", c) }
+        if let s = obj["pdd"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(PDDCredential.self, from: d) { saveData("pdd", c) }
+        if let s = obj["sf"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(SFPickupCredential.self, from: d) { saveData("sf", c) }
+    }
+
+    func taobaoIdentity() async throws -> TBIdentityCode {
+        guard let c = loadData("taobao", as: TBPickupCredential.self) else { throw TBPickupError.loginFailed("请先登录淘宝/菜鸟") }
+        return try await taobao.fetchIdentityCode(credential: c)
+    }
+    func track(_ no: String, phoneTail: String) async -> String {
+        if let c = loadData("taobao", as: TBPickupCredential.self), taobao.supportsTrackingSearch {
+            if let d = try? await taobao.searchByTrackingNo(credential: c, trackingNo: no, phoneTail: phoneTail.isEmpty ? nil : phoneTail) {
+                return [d.courier, d.statusDesc, d.trackingNo].compactMap { $0 }.joined(separator: " · ") + "\n" + d.tracks.suffix(5).map { "\($0.time) \($0.description)" }.joined(separator: "\n")
+            }
+        }
+        if let c = loadData("pdd", as: PDDCredential.self), pdd.supportsTrackingSearch {
+            if let d = try? await pdd.searchByTrackingNo(c, trackingNo: no, phoneTail: phoneTail.isEmpty ? nil : phoneTail) {
+                return [d.courier, d.statusDesc, d.trackingNo].compactMap { $0 }.joined(separator: " · ") + "\n" + d.tracks.suffix(5).map { "\($0.time) \($0.description)" }.joined(separator: "\n")
+            }
+        }
+        if let c = loadData("sf", as: SFPickupCredential.self), sf.supportsTrackingSearch {
+            if let d = try? await sf.searchByTrackingNo(credential: c, trackingNo: no, phoneTail: phoneTail.isEmpty ? nil : phoneTail) {
+                return [d.courier, d.statusDesc, d.trackingNo].compactMap { $0 }.joined(separator: " · ") + "\n" + d.tracks.suffix(5).map { "\($0.time) \($0.description)" }.joined(separator: "\n")
+            }
+        }
+        return "没有已登录且支持单号查询的平台，或查询失败"
+    }
+}

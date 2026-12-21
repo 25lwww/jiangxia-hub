@@ -53,9 +53,14 @@ enum PickupStoreIOS {
     }
 
     static func add(platform: String, station: String, code: String) {
+        upsert(platform: platform, station: station, code: code)
+    }
+
+    static func upsert(platform: String, station: String, code: String, time: TimeInterval = Date().timeIntervalSince1970, picked: Bool = false) {
+        if code.isEmpty { return }
         var list = load()
         if list.contains(where: { $0.code == code && $0.station == station }) { return }
-        list.insert(PickupItemIOS(platform: platform, station: station, code: code), at: 0)
+        list.insert(PickupItemIOS(platform: platform, station: station, code: code, picked: picked, pickedAt: picked ? time : 0, time: time), at: 0)
         save(list)
     }
 }

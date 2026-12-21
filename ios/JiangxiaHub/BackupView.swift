@@ -431,7 +431,7 @@ struct BackupPanel: View {
     private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
         guard let arr = payload["qizhiFavorites"] as? [[String: Any]], let s = QizhiAPI.savedSession() else { return }
         if overwrite { QizhiStore.replaceFavorites(s, arr) } else { QizhiStore.mergeFavorites(s, arr) }
-    }
+    }    if let s = payload["pickupAccounts"] as? String { PickupPlatformsIOS.shared.importAccounts(s) }
 }
 
 enum BackupSheet: Identifiable {
@@ -497,6 +497,7 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[
             ]
         }
         payload["webCookies"] = webCookies
+        payload["pickupAccounts"] = PickupPlatformsIOS.shared.exportAccounts()
     }
     return payload
 }

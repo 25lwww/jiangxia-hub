@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage.CIFilterBuiltins
 
 // MARK: - 乐校通跳转设置
 
@@ -144,6 +145,12 @@ struct ExpressView: View {
     @State private var retention = PickupStoreIOS.retentionDays()
     @State private var showRetention = false
     @State private var retentionText = ""
+    @State private var platformStatus = ""
+    @State private var syncing = false
+    @State private var loginSheet: PlatformLoginSheet?
+    @State private var showTrack = false
+    @State private var identitySheet: IdentitySheetIOS?
+    private let manager = PickupPlatformsIOS.shared
     private let topTitles = ["菜鸟身份码", "淘宝身份码", "拼多多身份码", "抖音待取快递"]
 
     var body: some View {
@@ -153,7 +160,16 @@ struct ExpressView: View {
                 Text("快递取件").font(.system(size: 24, weight: .bold)).foregroundColor(palette.fg)
                 HStack(spacing: 4) {
                     ForEach(ExpressLauncher.entries.filter { topTitles.contains($0.title) }) { entry in
-                        Button(action: { ExpressLauncher.launch(entry) { msg in status = msg ?? "" } }) {
+                        Button(action: {
+                            if (entry.title == "菜鸟身份码" || entry.title == "淘宝身份码") && manager.hasTaobao {
+                                Task {
+                                    do { let ic = try await manager.taobaoIdentity(); identitySheet = IdentitySheetIOS(type: ic.type, content: ic.content) }
+                                    catch { platformStatus = error.localizedDescription }
+                                }
+                            } else {
+                                ExpressLauncher.launch(entry) { msg in status = msg ?? "" }
+                            }
+                        }) {
                             VStack(spacing: 5) {
                                 Image(systemName: entry.symbol).font(.system(size: 22)).foregroundColor(palette.accent)
                                     .frame(width: 48, height: 48).background(palette.surface).cornerRadius(13)
@@ -163,6 +179,28 @@ struct ExpressView: View {
                     }
                 }
                 if !status.isEmpty { Text(status).font(.system(size: 12)).foregroundColor(palette.secondary) }
+                Text("平台账号（取件码自动同步）").font(.system(size: 13, weight: .semibold)).foregroundColor(palette.secondary)
+                VStack(spacing: 6) {
+                    ForEach([("taobao", "淘宝/菜鸟", manager.hasTaobao), ("pdd", "拼多多", manager.hasPdd), ("sf", "顺丰", manager.hasSf)], id: \.0) { item in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.1).font(.system(size: 14, weight: .semibold)).foregroundColor(palette.fg)
+                                Text(item.2 ? "已登录（凭证本地加密保存）" : "未登录 · 短信验证码登录").font(.system(size: 11)).foregroundColor(palette.secondary)
+                            }
+                            Spacer()
+                            Button(item.2 ? "重新登录" : "登录") { loginSheet = PlatformLoginSheet(platform: item.0) }.font(.system(size: 12))
+                        }
+                    }
+                }.padding(12).background(palette.surface).cornerRadius(18)
+                HStack(spacing: 8) {
+                    Button(action: {
+                        if syncing { return }
+                        syncing = true
+                        Task { let r = await manager.syncAll(); DispatchQueue.main.async { platformStatus = r; items = PickupStoreIOS.load(); syncing = false } }
+                    }) { Text(syncing ? "同步中…" : "同步取件").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                    Button("单号查询") { showTrack = true }.buttonStyle(.bordered)
+                }
+                if !platformStatus.isEmpty { Text(platformStatus).font(.system(size: 11)).foregroundColor(palette.secondary) }
                 HStack {
                     Text("待取件").font(.system(size: 13, weight: .semibold)).foregroundColor(palette.secondary)
                     Spacer()
@@ -211,6 +249,15 @@ struct ExpressView: View {
         .navigationTitle("快递取件")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { items = PickupStoreIOS.load(); retention = PickupStoreIOS.retentionDays() }
+        .sheet(item: $loginSheet) { sheet in
+            PlatformLoginViewIOS(platform: sheet.platform) { items = PickupStoreIOS.load(); platformStatus = "登录成功" }
+        }
+        .sheet(item: $identitySheet) { ic in
+            IdentityCodeViewIOS(type: ic.type, content: ic.content)
+        }
+        .sheet(isPresented: $showTrack) {
+            TrackQueryViewIOS { msg in platformStatus = msg }
+        }
         .sheet(isPresented: $showAdd) {
             PickupEditorIOS(station: "", code: "", exists: false, onSave: { st, cd in
                 PickupStoreIOS.add(platform: "手动", station: st, code: cd); items = PickupStoreIOS.load(); showAdd = false
@@ -284,6 +331,107 @@ struct RetentionEditorIOS: View {
                 trailing: Button("保存") { onSave(max(1, min(365, Int(text) ?? days))) }
             )
             .onAppear { text = String(days) }
+        }
+    }
+}
+
+struct PlatformLoginSheet: Identifiable { let id = UUID(); let platform: String }
+struct IdentitySheetIOS: Identifiable { let id = UUID(); let type: String; let content: String }
+
+struct PlatformLoginViewIOS: View {
+    @Environment(\.presentationMode) private var mode
+    let platform: String
+    let onDone: () -> Void
+    @State private var phone = ""
+    @State private var code = ""
+    @State private var msg = ""
+    @State private var busy = false
+    var name: String { platform == "taobao" ? "淘宝/菜鸟" : (platform == "pdd" ? "拼多多" : "顺丰") }
+    var body: some View {
+        NavigationView {
+            Form {
+                TextField("手机号", text: $phone).keyboardType(.numberPad)
+                HStack {
+                    TextField("短信验证码", text: $code).keyboardType(.numberPad)
+                    Button("获取验证码") {
+                        busy = true; msg = ""
+                        Task {
+                            do { try await PickupPlatformsIOS.shared.sendCode(platform, phone: phone); DispatchQueue.main.async { msg = "验证码已发送"; busy = false } }
+                            catch { DispatchQueue.main.async { msg = error.localizedDescription; busy = false } }
+                        }
+                    }.disabled(busy || phone.count < 11)
+                }
+                if !msg.isEmpty { Text(msg).font(.system(size: 12)).foregroundColor(.gray) }
+                Button("登录") {
+                    busy = true; msg = ""
+                    Task {
+                        do {
+                            try await PickupPlatformsIOS.shared.login(platform, phone: phone, code: code)
+                            _ = await PickupPlatformsIOS.shared.syncAll()
+                            DispatchQueue.main.async { busy = false; onDone(); mode.wrappedValue.dismiss() }
+                        } catch { DispatchQueue.main.async { msg = error.localizedDescription; busy = false } }
+                    }
+                }.disabled(busy || phone.count < 11 || code.isEmpty)
+            }
+            .navigationTitle("登录\(name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarItems(leading: Button("取消") { mode.wrappedValue.dismiss() })
+        }
+    }
+}
+
+struct IdentityCodeViewIOS: View {
+    @Environment(\.presentationMode) private var mode
+    let type: String
+    let content: String
+    @State private var oldBrightness: CGFloat = 0.5
+    var codeImage: UIImage? {
+        let filter = type == "BARCODE" ? CIFilter.code128BarcodeGenerator() : CIFilter.qrCodeGenerator()
+        filter.message = Data(content.utf8)
+        guard let out = filter.outputImage else { return nil }
+        let scale = CGAffineTransform(scaleX: 10, y: 10)
+        let scaled = out.transformed(by: scale)
+        guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("菜鸟身份码").font(.system(size: 17, weight: .bold))
+            if let img = codeImage { Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 300) }
+            Text(content).font(.system(size: 12)).foregroundColor(.gray)
+            Text("屏幕亮度已调至最亮，请对准驿站扫码").font(.system(size: 11)).foregroundColor(.gray)
+            Button("关闭") { mode.wrappedValue.dismiss() }
+        }
+        .padding(16)
+        .onAppear { oldBrightness = UIScreen.main.brightness; UIScreen.main.brightness = 1.0 }
+        .onDisappear { UIScreen.main.brightness = oldBrightness }
+    }
+}
+
+struct TrackQueryViewIOS: View {
+    @Environment(\.presentationMode) private var mode
+    let onResult: (String) -> Void
+    @State private var no = ""
+    @State private var tail = ""
+    @State private var result = ""
+    @State private var busy = false
+    var body: some View {
+        NavigationView {
+            Form {
+                TextField("运单号", text: $no)
+                TextField("收件手机后4位（顺丰可选）", text: $tail).keyboardType(.numberPad)
+                Button("查询") {
+                    busy = true
+                    Task {
+                        let r = await PickupPlatformsIOS.shared.track(no, phoneTail: tail)
+                        DispatchQueue.main.async { result = r; busy = false; onResult(r) }
+                    }
+                }.disabled(busy || no.isEmpty)
+                if !result.isEmpty { Text(result).font(.system(size: 12)) }
+            }
+            .navigationTitle("单号物流查询")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarItems(leading: Button("关闭") { mode.wrappedValue.dismiss() })
         }
     }
 }
