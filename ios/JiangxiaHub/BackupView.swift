@@ -435,6 +435,7 @@ struct BackupPanel: View {
         guard let arr = payload["qizhiFavorites"] as? [[String: Any]], let s = QizhiAPI.savedSession() else { return }
         if overwrite { QizhiStore.replaceFavorites(s, arr) } else { QizhiStore.mergeFavorites(s, arr) }
     }
+}
 
 enum BackupSheet: Identifiable {
     case parts
