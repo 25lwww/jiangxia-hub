@@ -48,6 +48,7 @@ struct ScheduleView: View {
     @State private var previewLesson: Lesson?
     @State private var flashLessonId: String?
     @State private var flashOn = true
+    @State private var scheduleAction: ScheduleActionIOS?
 
     private let rowHeight: CGFloat = 64
 
@@ -116,6 +117,20 @@ struct ScheduleView: View {
             ZStack {
                 Color.black.opacity(0.35).ignoresSafeArea()
                 CoursePreviewCard(lesson: lesson, palette: palette) { previewLesson = nil }
+            }
+        }
+        .sheet(item: $scheduleAction) { action in
+            switch action {
+            case .menu(let lesson):
+                LessonActionMenuIOS(lesson: lesson, week: store.plan.currentTerm(date).week(date), palette: palette, onCancel: { scheduleAction = nil }, onSkip: {
+                    scheduleAction = nil
+                    skipWeekForCurrentDate(lesson)
+                }, onReschedule: { scheduleAction = .reschedule(lesson) })
+            case .reschedule(let lesson):
+                RescheduleIOS(lesson: lesson, baseDate: date, term: store.plan.currentTerm(date), palette: palette, onCancel: { scheduleAction = nil }) { target, first, last in
+                    scheduleAction = nil
+                    rescheduleLesson(lesson, to: target, first: first, last: last)
+                }
             }
         }
         .onAppear {
@@ -332,7 +347,7 @@ struct ScheduleView: View {
             if overlap { overlapBlock = block } else { editorIsNew = false; editorLesson = lesson }
         }
         .onLongPressGesture {
-            if overlap { overlapBlock = block } else { skipLesson(lesson) }
+            if overlap { overlapBlock = block } else { scheduleAction = .menu(lesson) }
         }
     }
 
@@ -370,6 +385,57 @@ struct ScheduleView: View {
         }
     }
 
+    private func removeWeekFromWeeks(_ weeks: String, _ week: Int) -> String {
+        var parts: [String] = []
+        for raw in weeks.split(separator: ",") {
+            let t = String(raw).trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { continue }
+            let a = Int(t.components(separatedBy: "-").first ?? "") ?? 0
+            let b = Int(t.components(separatedBy: "-").last ?? t) ?? a
+            if week < a || week > b { parts.append(t) }
+            else {
+                if a <= week - 1 { parts.append(a == week - 1 ? "\(a)" : "\(a)-\(week - 1)") }
+                if week + 1 <= b { parts.append(week + 1 == b ? "\(b)" : "\(week + 1)-\(b)") }
+            }
+        }
+        return parts.joined(separator: ",")
+    }
+
+    private func skipWeekForCurrentDate(_ lesson: Lesson) {
+        let term = store.plan.currentTerm(date)
+        let week = term.week(date)
+        let old = lesson.weeks
+        let next = removeWeekFromWeeks(old, week)
+        if next == old { router.showToast("该周没有这门课"); return }
+        let backup = store.plan
+        store.update { p in
+            guard let ti = p.terms.firstIndex(where: { $0.title == term.title }) else { return }
+            guard let li = p.terms[ti].lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
+            p.terms[ti].lessons[li].weeks = next
+        }
+        router.showUndo("已停课：\(lesson.name)（第\(week)周已移除）") { store.replace(backup) }
+    }
+
+    private func rescheduleLesson(_ lesson: Lesson, to target: Date, first: Int, last: Int) {
+        let term = store.plan.currentTerm(date)
+        let origWeek = term.week(date)
+        let backup = store.plan
+        store.update { p in
+            guard let ti = p.terms.firstIndex(where: { $0.title == term.title }) else { return }
+            guard let li = p.terms[ti].lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
+            p.terms[ti].lessons[li].weeks = removeWeekFromWeeks(p.terms[ti].lessons[li].weeks, origWeek)
+            var moved = p.terms[ti].lessons[li]
+            moved.id = UUID().uuidString
+            moved.weeks = "1-\(term.count)"
+            moved.first = first
+            moved.last = last
+            moved.day = HubDate.weekday(target)
+            moved.date = HubDate.string(target)
+            p.terms[ti].lessons.append(moved)
+        }
+        router.showUndo("已调课：\(lesson.name) → \(HubDate.string(target)) 第\(first)-\(last)节") { store.replace(backup) }
+    }
+
     private func skipLesson(_ lesson: Lesson) {
         let termTitle = store.plan.currentTerm(date).title
         let dayText = HubDate.string(date)
@@ -386,6 +452,121 @@ struct ScheduleView: View {
                 guard let lidx = p.terms[idx].lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
                 p.terms[idx].lessons[lidx].skip.removeAll { $0 == dayText }
             }
+        }
+    }
+}
+
+enum ScheduleActionIOS: Identifiable {
+    case menu(Lesson)
+    case reschedule(Lesson)
+    var id: String {
+        switch self {
+        case .menu(let l): return "menu-\(l.id)"
+        case .reschedule(let l): return "resched-\(l.id)"
+        }
+    }
+}
+
+struct LessonActionMenuIOS: View {
+    let lesson: Lesson
+    let week: Int
+    let palette: HubPalette
+    let onCancel: () -> Void
+    let onSkip: () -> Void
+    let onReschedule: () -> Void
+
+    var body: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(lesson.name).font(.system(size: 18, weight: .bold)).foregroundColor(palette.fg)
+                Text("第\(lesson.first)-\(lesson.last)节 · 周\(HubTimes.weekNames[max(0, min(6, lesson.day - 1))]) · 第\(week)周 · \(lesson.weeks)周")
+                    .font(.system(size: 13)).foregroundColor(palette.secondary)
+                if !lesson.room.isEmpty { Text("教室：\(lesson.room)").font(.system(size: 13)).foregroundColor(palette.secondary) }
+                if !lesson.teacher.isEmpty { Text("教师：\(lesson.teacher)").font(.system(size: 13)).foregroundColor(palette.secondary) }
+                Spacer()
+                Button(action: onSkip) {
+                    Text("停课").frame(maxWidth: .infinity).padding(.vertical, 12).background(palette.surface).cornerRadius(12).foregroundColor(palette.fg)
+                }.buttonStyle(PlainButtonStyle())
+                Button(action: onReschedule) {
+                    Text("调课").frame(maxWidth: .infinity).padding(.vertical, 12).background(palette.accent).cornerRadius(12).foregroundColor(.white)
+                }.buttonStyle(PlainButtonStyle())
+                Button("取消") { onCancel() }.frame(maxWidth: .infinity).foregroundColor(palette.secondary)
+            }
+            .padding(20)
+            .navigationTitle("课程操作")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+struct RescheduleIOS: View {
+    let lesson: Lesson
+    let baseDate: Date
+    let term: Term
+    let palette: HubPalette
+    let onCancel: () -> Void
+    let onApply: (Date, Int, Int) -> Void
+    @State private var targetDate: Date
+    @State private var first: Int
+    @State private var last: Int
+
+    init(lesson: Lesson, baseDate: Date, term: Term, palette: HubPalette, onCancel: @escaping () -> Void, onApply: @escaping (Date, Int, Int) -> Void) {
+        self.lesson = lesson
+        self.baseDate = baseDate
+        self.term = term
+        self.palette = palette
+        self.onCancel = onCancel
+        self.onApply = onApply
+        _targetDate = State(initialValue: baseDate)
+        _first = State(initialValue: lesson.first)
+        _last = State(initialValue: lesson.last)
+    }
+
+    var body: some View {
+        let week = term.week(targetDate)
+        let monday = HubDate.monday(targetDate)
+        NavigationView {
+            Form {
+                Section(header: Text("目标周次 / 日期（同步）")) {
+                    HStack {
+                        Button("◀ 周") { targetDate = HubDate.add(targetDate, days: -7) }
+                        Spacer()
+                        Text("第\(week)周 · 星期\(HubTimes.weekNames[HubDate.weekday(targetDate) - 1])").font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Button("周 ▶") { targetDate = HubDate.add(targetDate, days: 7) }
+                    }
+                    HStack(spacing: 4) {
+                        ForEach(0..<7, id: \.self) { i in
+                            Button(HubTimes.weekNames[i]) {
+                                targetDate = HubDate.add(monday, days: i)
+                            }
+                            .font(.system(size: 12, weight: targetDate == HubDate.add(monday, days: i) ? .bold : .regular))
+                            .frame(maxWidth: .infinity)
+                            .foregroundColor(targetDate == HubDate.add(monday, days: i) ? palette.accent : palette.secondary)
+                        }
+                    }
+                    DatePicker("具体日期", selection: $targetDate, displayedComponents: .date)
+                }
+                Section(header: Text("课程节次")) {
+                    Stepper("开始节次：第\(first)节", value: $first, in: 1...13)
+                    Stepper("结束节次：第\(last)节", value: $last, in: max(first, 1)...13)
+                }
+                Section {
+                    Text("调课后原周次会移除该课程，并新增目标日期/节次的一次性课程；可撤销。")
+                        .font(.system(size: 12)).foregroundColor(palette.secondary)
+                    Button("确认调课") {
+                        if last < first { last = first }
+                        onApply(targetDate, first, last)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .foregroundColor(palette.accent)
+                    Button("取消") { onCancel() }
+                        .frame(maxWidth: .infinity)
+                        .foregroundColor(palette.secondary)
+                }
+            }
+            .navigationTitle("调课")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

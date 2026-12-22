@@ -94,6 +94,12 @@
 
 ## 最近更新
 
+### v0.6.5
+- iOS 课表长按课程改为弹出课程操作：显示课程信息、停课、调课。停课按当前周次从 weeks 中移除（保留其他周）并可撤销；调课可选目标周次/周几/具体日期（同步）与开始/结束节次，自动移除原周次并新增目标日期一次性课程，可撤销。
+- 从 v0.6.5 起 GitHub Release 附件仅使用稳定文件名 `JiangxiaHub.apk` / `JiangxiaHub.ipa`，旧版本号后缀文件不再上传；版本号写入 Release 说明。
+- 版本号 Android 0.6.5（90）/ iOS 0.6.5（60）。
+
+
 ### v0.6.4
 - Android 课表桌面小组件全面重做：参考图风格圆角半透明卡片、顶栏日期/课程数/居中星期与左右切换/上下翻页、每页两门等高课程行、点击课程打开编辑、点击空白打开课表；支持深色模式、宽度不足隐藏时间、跨日自动回今天、每 1 小时及 App 切换课表当天时同步校正小组件日期。
 - 新增课程「启用」开关；新增小组件相关单元测试；修复小组件加载失败（RemoteViews 不支持的 View 标签/远程方法）及固定两行渲染。
@@ -153,8 +159,8 @@
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Android | `JiangxiaHub-<版本>.apk` | 直接安装；若从很旧的版本升级，请先卸载再装（签名已统一） |
-| iOS | `JiangxiaHub-<版本>.ipa` | 未签名，需要用 Sideloadly / AltStore 以 Apple ID 自签，免费证书 7 天有效 |
+| Android | `JiangxiaHub.apk` | 直接安装；若从很旧的版本升级，请先卸载再装（签名已统一） |
+| iOS | `JiangxiaHub.ipa` | 未签名，需要用 Sideloadly / AltStore 以 Apple ID 自签，免费证书 7 天有效 |
 
 - iOS 安装步骤、注意事项与常见问题：[docs/ios-install.md](docs/ios-install.md)
 - 旧版本打开 App 后在「关于」里点「检查更新」会从 GitHub Releases 读取最新版本提示升级。
