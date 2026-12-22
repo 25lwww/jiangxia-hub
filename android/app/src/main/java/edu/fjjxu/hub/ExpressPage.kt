@@ -145,11 +145,23 @@ object ExpressLauncher {
             var code by remember(src){mutableStateOf("")}
             var msg by remember(src){mutableStateOf("")}
             var busy by remember(src){mutableStateOf(false)}
+            var sfCaptcha by remember(src){mutableStateOf(false)}
+            if(sfCaptcha) SfCaptchaDialog(onDismiss={sfCaptcha=false}) { payload ->
+                sfCaptcha=false; busy=true; msg=""
+                scope.launch {
+                    val r=PickupSync.sendCode(context,com.palmzzu.app.domain.pickup.PickupSource.SF,phone,payload)
+                    msg=r.exceptionOrNull()?.message?:"验证码已发送"; busy=false
+                }
+            }
             AlertDialog(onDismissRequest={loginSrc=null},title={Text("登录${src.displayName}")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 OutlinedTextField(phone,{phone=it.filter(Char::isDigit).take(11)},label={Text("手机号")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 Row(verticalAlignment=Alignment.CenterVertically){
                     OutlinedTextField(code,{code=it.filter(Char::isDigit).take(6)},label={Text("短信验证码")},singleLine=true,modifier=Modifier.weight(1f))
-                    TextButton(enabled=!busy&&phone.length>=11,onClick={scope.launch{busy=true;msg="";val r=PickupSync.sendCode(context,src,phone);msg=r.exceptionOrNull()?.message?:"验证码已发送";busy=false}}){Text("获取验证码",fontSize=12.sp)}
+                    TextButton(enabled=!busy&&phone.length>=11,onClick={
+                        if(src==com.palmzzu.app.domain.pickup.PickupSource.SF){ sfCaptcha=true } else {
+                            scope.launch{busy=true;msg="";val r=PickupSync.sendCode(context,src,phone);msg=r.exceptionOrNull()?.message?:"验证码已发送";busy=false}
+                        }
+                    }){Text("获取验证码",fontSize=12.sp)}
                 }
                 if(msg.isNotBlank())Text(msg,fontSize=12.sp,color=secondary)
             }},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;msg="";val r=PickupSync.login(context,src,phone,code);val ex=r.exceptionOrNull();if(r.isSuccess){accounts=PickupSync.load(context);loginSrc=null;Toast.makeText(context,"${src.displayName} 登录成功",Toast.LENGTH_SHORT).show();status=PickupSync.syncAll(context);items=PickupStore.load(context)}else if(ex is com.palmzzu.app.domain.pickup.PickupError.NeedsVerification){verifyReq=ex;loginSrc=null}else{msg=ex?.message?:"登录失败"};busy=false}}){Text("登录")}},dismissButton={TextButton(onClick={loginSrc=null}){Text("取消")}})
@@ -276,7 +288,7 @@ private fun makeCodeBitmap(content:String,barcode:Boolean):android.graphics.Bitm
 private fun collectVerifyCookies(url:String,seed:Map<String,String>):Map<String,String>{
     val out=seed.toMutableMap()
     val cm=android.webkit.CookieManager.getInstance()
-    listOf(url,"https://www.taobao.com","https://login.taobao.com","https://mobile.yangkeduo.com","https://m.sf-express.com","https://www.sf-express.com").forEach{ d->
+    listOf(url,"https://www.taobao.com","https://login.taobao.com","https://login.m.taobao.com","https://m.taobao.com","https://h5.m.taobao.com","https://main.m.taobao.com","https://pass.tmall.com","https://login.tmall.com","https://www.tmall.com","https://m.tmall.com","https://mobile.yangkeduo.com","https://yangkeduo.com","https://m.sf-express.com","https://www.sf-express.com").forEach{ d->
         runCatching{ cm.getCookie(d) }.getOrNull()?.split(";")?.forEach{ part->
             val kv=part.trim(); val k=kv.substringBefore('='); val v=kv.substringAfter('=',"")
             if(k.isNotBlank()&&v.isNotBlank()) out[k]=v

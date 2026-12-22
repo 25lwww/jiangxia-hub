@@ -347,6 +347,7 @@ struct PlatformLoginViewIOS: View {
     @State private var msg = ""
     @State private var busy = false
     @State private var verifyReq: PickupVerifySheetIOS?
+    @State private var showSfCaptcha = false
     var name: String { platform == "taobao" ? "淘宝/菜鸟" : (platform == "pdd" ? "拼多多" : "顺丰") }
     var body: some View {
         NavigationView {
@@ -355,6 +356,7 @@ struct PlatformLoginViewIOS: View {
                 HStack {
                     TextField("短信验证码", text: $code).keyboardType(.numberPad)
                     Button("获取验证码") {
+                        if platform == "sf" { showSfCaptcha = true; return }
                         busy = true; msg = ""
                         Task {
                             do { try await PickupPlatformsIOS.shared.sendCode(platform, phone: phone); DispatchQueue.main.async { msg = "验证码已发送"; busy = false } }
@@ -379,6 +381,17 @@ struct PlatformLoginViewIOS: View {
             .navigationTitle("登录\(name)")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(leading: Button("取消") { mode.wrappedValue.dismiss() })
+        }
+        .sheet(isPresented: $showSfCaptcha) {
+            SfCaptchaSheetView { payload in
+                busy = true; msg = ""
+                Task {
+                    do {
+                        try await PickupPlatformsIOS.shared.sendCode(platform, phone: phone, payload: payload)
+                        DispatchQueue.main.async { msg = "验证码已发送"; busy = false }
+                    } catch { DispatchQueue.main.async { msg = error.localizedDescription; busy = false } }
+                }
+            }
         }
         .sheet(item: $verifyReq) { req in
             PickupVerifySheetView(request: req) { cookies in

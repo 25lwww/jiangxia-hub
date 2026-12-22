@@ -39,11 +39,11 @@ final class PickupPlatformsIOS {
     var hasPdd: Bool { loadData("pdd", as: PDDCredential.self) != nil }
     var hasSf: Bool { loadData("sf", as: SFPickupCredential.self) != nil }
 
-    func sendCode(_ platform: String, phone: String) async throws {
+    func sendCode(_ platform: String, phone: String, payload: [String: String] = [:]) async throws {
         switch platform {
-        case "taobao": try await taobao.sendSmsCode(phone: phone)
-        case "pdd": try await pdd.sendSmsCode(phone: phone)
-        default: try await sf.sendSmsCode(phone: phone)
+        case "taobao": try await taobao.sendSmsCode(phone: phone, payload: payload)
+        case "pdd": try await pdd.sendSmsCode(phone: phone, payload: payload)
+        default: try await sf.sendSmsCode(phone: phone, payload: payload)
         }
     }
     func login(_ platform: String, phone: String, code: String) async throws {

@@ -94,6 +94,12 @@
 
 ## 最近更新
 
+### v0.6.7
+- 双端顺丰快递登录补全极验滑块验证：Android 与 iOS 在获取验证码前弹出 `sf_geetest.html` WebView，完成滑块后回传极验四件套（lot_number / captcha_output / pass_token / gen_time）再发送短信验证码。
+- 双端登录流程核查补齐：淘宝/菜鸟、拼多多安全验证 WebView 采集更完整域名 Cookie；学习通双端均为 WebView 登录；四平台（学习通、淘宝/菜鸟、拼多多、顺丰）验证界面双端一致。
+- 版本号 Android 0.6.7（92）/ iOS 0.6.7（62）。
+
+
 ### v0.6.6
 - iOS 快递取件平台短信登录遇到图形/安全验证（淘宝/菜鸟 login_check、拼多多风控等）时，自动弹出官方 WKWebView 验证页；完成验证后采集 WebView Cookie 调用 completeVerification 完成登录并自动同步取件码。
 - 版本号 Android 0.6.6（91）/ iOS 0.6.6（61）。

@@ -70,8 +70,8 @@ object PickupSync {
         save(c, map)
     }
 
-    suspend fun sendCode(c: Context, source: PickupSource, phone: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { adapters(c)[source]?.sendSmsCode(phone.trim()) ?: throw IllegalStateException("平台不支持") }.map { }
+    suspend fun sendCode(c: Context, source: PickupSource, phone: String, payload: Map<String, String> = emptyMap()): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { adapters(c)[source]?.sendSmsCode(phone.trim(), payload) ?: throw IllegalStateException("平台不支持") }.map { }
     }
 
     suspend fun login(c: Context, source: PickupSource, phone: String, code: String): Result<PickupCredential> = withContext(Dispatchers.IO) {
