@@ -164,6 +164,11 @@ class MainActivity:ComponentActivity(){
   var quote by remember { mutableStateOf("") }
  LaunchedEffect(Unit){
   quote=withContext(Dispatchers.IO){runCatching{HitokotoClient.fetch()}.getOrNull()}.orEmpty()
+  val lid=activity.intent.getStringExtra("lesson")
+  if(!lid.isNullOrBlank()){
+   val found=plan.terms.flatMap{it.lessons}.firstOrNull{it.id==lid}
+   if(found!=null){section="课表";editor=found;showEditor=true}
+  }
  }
  var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
  LaunchedEffect(Unit){
@@ -176,7 +181,7 @@ class MainActivity:ComponentActivity(){
  fun openShortcut(name:String){
   when(name){
    "趣智校园","快递取件"->{subOrigin=if(section=="生活")"生活" else "首页";section=name}
-   "生活","我的","课表"->{if(name=="课表")date=LocalDate.now();section=name}
+   "生活","我的","课表"->{if(name=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=name}
    "教务系统","网上办事大厅"->openJwxtTool(activity,name)
    "宿舍购电"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"购电入口：公众号->福建江夏学院->服务->智慧服务大厅->宿舍购电" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
    "故障报修"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"报修入口：公众号->福建江夏学院->服务->智慧服务大厅->在线报修" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
@@ -228,7 +233,7 @@ class MainActivity:ComponentActivity(){
    ){
     listOf("首页","课表","生活","我的").forEach { item ->
      val icon=when(item){"首页"->"home";"课表"->"calendar";"生活"->"life";"工具"->"tools";else->"person"}
-     NavigationBarItem(selected=section==item,onClick={if(section!=item){hapticTap(activity);if(item=="课表")date=LocalDate.now();section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
+     NavigationBarItem(selected=section==item,onClick={if(section!=item){hapticTap(activity);if(item=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
     }
    }
   }){padding->

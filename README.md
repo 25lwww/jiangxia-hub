@@ -94,6 +94,12 @@
 
 ## 最近更新
 
+### v0.6.4
+- Android 课表桌面小组件全面重做：参考图风格圆角半透明卡片、顶栏日期/课程数/居中星期与左右切换/上下翻页、每页两门等高课程行、点击课程打开编辑、点击空白打开课表；支持深色模式、宽度不足隐藏时间、跨日自动回今天、每 1 小时及 App 切换课表当天时同步校正小组件日期。
+- 新增课程「启用」开关；新增小组件相关单元测试；修复小组件加载失败（RemoteViews 不支持的 View 标签/远程方法）及固定两行渲染。
+- 版本号 Android 0.6.4（89）/ iOS 0.6.4（59）。
+
+
 ### v0.6.1
 - iOS 新增快递取件页本地加密取件码（Keychain + AES-GCM）、四图标行、搜索、添加/编辑/删除撤销、已取标记与自动清除天数；宿舍购电/故障报修改为微信直达与提示。
 - 双端备份新增「快递取件数据」「学习通数据」导出项，快递平台账号凭证与学习通登录 Cookie 并入「账号与登录信息」敏感项；Android 已实现双端备份导入恢复。
@@ -126,6 +132,20 @@
 - Android 后台常驻改为 GKD 风格 `specialUse` 前台服务 + 低优先级常驻通知，默认并在最近任务隐藏卡片；常驻通知按今天剩余课程动态显示「还剩 N 节课 / 课都上完了，好好休息一下吧 / 今天没有课，时间由你把握」，在下课时间点由服务内 Handler 定时刷新。
 - 双端课表从其他页面切回时自动回到本周、今天；iOS 教务 WebView 支持 `window.open` / `target=_blank`（修复“个人课表查询”点击无反应）。
 - iOS 趣智校园登录字段兼容 JSON 数字（`str()`），修复登录成功却不跳转；附近设备核验支持广播数据/状态帧 MAC 候选并并发查询，新增信号强弱提示与最强设备推荐。
+
+## 国内下载加速
+
+## 国内下载加速
+
+- 稳定直链（每个 Release 都会同时上传同名文件，永远指向最新版）：
+  - Android：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
+  - iOS：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
+- 国内加速前缀（把 GitHub 链接拼在前缀后即可，例如 gh-proxy.com）：
+  - Android：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
+  - iOS：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
+  - Release 页面加速：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest`
+- 公共加速节点可能变动或限速，如果 `gh-proxy.com` 不可用，可换用 `https://ghfast.top/`、`https://ghproxy.net/` 等前缀（用法相同）；也可以把仓库导入到 Gitee/GitCode 等国内代码托管平台（手动上传 Release 附件或镜像仓库）。
+- 源码 ZIP 加速：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/archive/refs/heads/main.zip`
 
 ## 下载与安装
 

@@ -12,7 +12,7 @@ fun stableColor(name:String):Int=((name.hashCode() and Int.MAX_VALUE)%11)
     val id:String=UUID.randomUUID().toString(), val name:String="", val room:String="", val teacher:String="",
     val weeks:String="1-21", val first:Int=1,val last:Int=2,val day:Int=1,val color:Int=0,
     val note:String="",val parity:Int=0,val date:String="",val skip:Set<String> = emptySet(),
-    val customStart:String="",val customEnd:String=""
+    val customStart:String="",val customEnd:String="",val enabled:Boolean=true
 ) {
     fun matches(d:LocalDate,w:Int):Boolean {
         if(d.toString() in skip) return false
@@ -28,12 +28,12 @@ fun stableColor(name:String):Int=((name.hashCode() and Int.MAX_VALUE)%11)
     fun week(d:LocalDate)=Math.floorDiv((d.toEpochDay()-firstMonday().toEpochDay()).toInt(),7)+1
     fun on(d:LocalDate):List<Lesson> {
         val w=week(d)
-        return lessons.filter { (it.date.isNotEmpty() || w in 1..count) && it.matches(d,w) }.sortedBy { it.first }
+        return lessons.filter { it.enabled && (it.date.isNotEmpty() || w in 1..count) && it.matches(d,w) }.sortedBy { it.first }
     }
     /** includes recurring courses of the same weekday that do not fall in this week (for the "show non-current-week courses" option). */
     fun onWithStatus(d:LocalDate):List<Pair<Lesson,Boolean>> {
         val w=week(d)
-        return lessons.mapNotNull{lesson->
+        return lessons.filter{it.enabled}.mapNotNull{lesson->
             when{
                 lesson.date.isNotEmpty()->if(lesson.date==d.toString())lesson to true else null
                 lesson.day!=d.dayOfWeek.value->null
