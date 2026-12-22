@@ -3,8 +3,10 @@ package edu.fjjxu.hub
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
-import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,12 +20,48 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+private const val SF_PAGE_URL = "https://appassets.androidplatform.net/assets/sf_geetest.html"
+private const val SF_UA =
+    "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+
+private fun isGeetestHost(host: String): Boolean =
+    host == "geetest.com" || host.endsWith(".geetest.com") ||
+        host.endsWith(".geevisit.com") || host.endsWith(".gsensebot.com")
+
+/** 极验 JSONP 走脚本加载；部分 WebView 会用 ORB 拦下跨域脚本响应，这里用原生代发再喂回。 */
+private fun proxyGeetest(url: String): WebResourceResponse? {
+    return try {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        conn.requestMethod = "GET"
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", SF_UA)
+        conn.setRequestProperty("Accept", "*/*")
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val body = stream?.use { it.readBytes() } ?: ByteArray(0)
+        val ct = conn.contentType?.substringBefore(';')?.ifBlank { "text/javascript" } ?: "text/javascript"
+        android.util.Log.d("SfCaptcha", "proxy $code $ct ${url.take(90)}")
+        WebResourceResponse(
+            ct, "utf-8", code, conn.responseMessage ?: "OK",
+            mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*"),
+            ByteArrayInputStream(body)
+        )
+    } catch (e: Exception) {
+        android.util.Log.w("SfCaptcha", "proxy failed: $e")
+        null
+    }
+}
 
 /** 顺丰极验滑块（PalmZZU sf_geetest.html），完成后返回极验四件套。 */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable fun SfCaptchaDialog(onDismiss: () -> Unit, onPayload: (Map<String, String>) -> Unit) {
     var status by remember { mutableStateOf("正在加载验证，请稍候…") }
-    var web by remember { mutableStateOf<WebView?>(null) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(0.9f).padding(16.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -37,11 +75,36 @@ import org.json.JSONObject
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                        settings.userAgentString = SF_UA
                         webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) { status = "请完成滑块验证" }
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                val uri = request.url
+                                // 把本地 assets 页面挂到一个 https origin 下，极验才会按 https 发接口请求
+                                if (uri.host == "appassets.androidplatform.net" && uri.path == "/assets/sf_geetest.html") {
+                                    return try {
+                                        val bytes = ctx.assets.open("sf_geetest.html").use { it.readBytes() }
+                                        WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(bytes)).apply {
+                                            responseHeaders = mapOf("Cache-Control" to "no-store")
+                                        }
+                                    } catch (e: Exception) {
+                                        status = "验证页面读取失败：${e.message}"
+                                        null
+                                    }
+                                }
+                                val host = uri.host ?: return null
+                                if (request.method == "GET" && isGeetestHost(host)) {
+                                    proxyGeetest(uri.toString())?.let { return it }
+                                }
+                                return null
+                            }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                if (request.isForMainFrame) status = "页面加载失败：${error.description}"
+                            }
                         }
                         addJavascriptInterface(object {
+                            @JavascriptInterface fun onStatus(msg: String) {
+                                Handler(Looper.getMainLooper()).post { status = msg }
+                            }
                             @JavascriptInterface fun onCaptcha(raw: String) {
                                 Handler(Looper.getMainLooper()).post {
                                     runCatching {
@@ -59,8 +122,7 @@ import org.json.JSONObject
                                 }
                             }
                         }, "AndroidCaptcha")
-                        loadUrl("file:///android_asset/sf_geetest.html")
-                        web = this
+                        loadUrl(SF_PAGE_URL)
                     }
                 })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

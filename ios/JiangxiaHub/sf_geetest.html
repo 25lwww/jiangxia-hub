@@ -18,6 +18,11 @@
 </div>
 <script>
 function L(m){ console.log(m); }
+function S(m){
+  L('status: ' + m);
+  try { var tip = document.getElementById('tip'); if (tip) tip.textContent = m; } catch (e) {}
+  try { if (window.AndroidCaptcha && window.AndroidCaptcha.onStatus) window.AndroidCaptcha.onStatus(String(m)); } catch (e) {}
+}
 window.onerror = function (msg, src, line) { L('JSERR: ' + msg + ' @' + src + ':' + line); };
 
 // 心跳：若日志里 hb 停在 0，说明 WebView JS 定时器被挂起（环境问题，与极验无关）
@@ -26,7 +31,7 @@ setInterval(function(){ hbN++; L('hb ' + hbN); }, 2000);
 </script>
 <script src="https://static.geetest.com/v4/gt4.js"
         onload="L('gt4js loaded')"
-        onerror="L('GT4JS LOAD FAILED')"></script>
+        onerror="L('GT4JS LOAD FAILED'); S('极验脚本加载失败，请检查网络')"></script>
 <script>
 // MIMP H5 极验 v4 captchaId（sf.md §2.5：MIMP 独立登录链路，sendValidCode 强制极验；
 // 与顺丰小程序的 fadae7813ed2b90d59031c524f809095 不同且四件套绑定 captcha_id 不可混用）
@@ -47,35 +52,54 @@ var attempt = 0, ready = false, captchaObj = null;
 
 function tryInit() {
   attempt++;
+  if (typeof initGeetest4 !== 'function') {
+    L('initGeetest4 missing');
+    S('极验脚本未就绪，正在重试…');
+    return;
+  }
   L('initGeetest4 attempt #' + attempt);
-  initGeetest4({ captchaId: CAPTCHA_ID, product: 'bind' }, function (cap) {
-    captchaObj = cap;
-    cap.onReady(function () {
-      ready = true;
-      var tip = document.getElementById('tip');
-      if (tip) { tip.style.display = 'none'; }
-      L('onReady -> showCaptcha');
-      cap.showCaptcha();
+  S('正在加载验证，请稍候…');
+  try {
+    // 关键：本地页面可能是 file:// 或 about:blank，gt4.js 会按 location.protocol 拼接口地址，
+    // file:// 下接口变成 file://gcaptcha4.geetest.com/load 直接失败。https: true 强制走 https。
+    initGeetest4({ captchaId: CAPTCHA_ID, product: 'bind', https: true }, function (cap) {
+      captchaObj = cap;
+      cap.onReady(function () {
+        ready = true;
+        var tip = document.getElementById('tip');
+        if (tip) { tip.style.display = 'none'; }
+        L('onReady -> showCaptcha');
+        S('请完成滑块验证');
+        cap.showCaptcha();
+      });
+      cap.onSuccess(function () {
+        L('onSuccess');
+        try { report(cap.getValidate()); } catch (e) { S('验证结果读取失败：' + e); }
+      });
+      cap.onClose(function () { L('onClose'); S('已关闭验证'); });
+      cap.onFail(function (e) { L('onFail: ' + JSON.stringify(e || {})); S('验证失败，请重试'); });
+      cap.onError(function (e) {
+        var m = String(e && e.msg || e);
+        L('geetest onError: ' + m);
+        S('验证失败：' + m);
+      });
     });
-    cap.onSuccess(function () { L('onSuccess'); report(cap.getValidate()); });
-    cap.onClose(function () { L('onClose'); });
-    cap.onFail(function (e) { L('onFail: ' + JSON.stringify(e || {})); });
-    cap.onError(function (e) {
-      L('geetest onError: ' + String(e && e.msg || e));
-      window.AndroidCaptcha && window.AndroidCaptcha.onCaptcha(JSON.stringify({error: String(e && e.msg || e)}));
-    });
-  });
+  } catch (e) {
+    L('init exception: ' + e);
+    S('验证初始化失败：' + e);
+  }
 }
 
 function retryLoop() {
   if (ready || attempt >= 4) {
-    if (!ready) { document.getElementById('tip').textContent = '验证加载失败，请关闭后重试'; L('give up'); }
+    if (!ready) { S('验证加载失败，请关闭后重试'); L('give up'); }
     return;
   }
   setTimeout(function () {
     if (!ready) {
       try { captchaObj && captchaObj.destroy(); } catch (e) {}
-      tryInit(); retryLoop();
+      tryInit();
+      retryLoop();
     }
   }, 5000);
 }

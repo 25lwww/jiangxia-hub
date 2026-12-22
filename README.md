@@ -11,8 +11,8 @@
 
 **⬇️ [前往 Releases 下载最新版本](https://github.com/25lwww/jiangxia-hub/releases/latest)**
 
-- Android：下载 `JiangxiaHub-<版本>.apk` 直接安装（Android 8.0 及以上）
-- iOS：下载 `JiangxiaHub-<版本>.ipa`，需自签安装，步骤见 [iOS 安装与使用教程](docs/ios-install.md)
+- Android：下载 `JiangxiaHub.apk` 直接安装（Android 8.0 及以上）
+- iOS：下载 `JiangxiaHub.ipa`，需自签安装，步骤见 [iOS 安装与使用教程](docs/ios-install.md)
 - 测试设备：一加Ace6（Android 17/ColorOS 17）/ iPhone 13 mini（iOS17.0.3）
 
 ## 项目简介
@@ -93,6 +93,11 @@
 - Android 桌面小组件「当天课程表」4×2，可在「我的 → 偏好设置 → 添加桌面小组件」一键唤起系统添加界面。
 
 ## 最近更新
+
+### v0.6.8
+- 修复双端顺丰极验滑块一直加载、随后提示加载失败：本地页面改用 https origin 加载（Android `appassets.androidplatform.net` + 原生代发极验请求，iOS `loadHTMLString` + https baseURL），并在 `initGeetest4` 强制 `https: true`，避免 gt4.js 在 `file://` 下拼出不可用接口地址。
+- 验证弹窗实时显示加载/失败状态。
+- 版本号 Android 0.6.8（93）/ iOS 0.6.8（63）。
 
 ### v0.6.7
 - 双端顺丰快递登录补全极验滑块验证：Android 与 iOS 在获取验证码前弹出 `sf_geetest.html` WebView，完成滑块后回传极验四件套（lot_number / captcha_output / pass_token / gen_time）再发送短信验证码。
