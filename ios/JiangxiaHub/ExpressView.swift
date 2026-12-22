@@ -346,6 +346,7 @@ struct PlatformLoginViewIOS: View {
     @State private var code = ""
     @State private var msg = ""
     @State private var busy = false
+    @State private var verifyReq: PickupVerifySheetIOS?
     var name: String { platform == "taobao" ? "淘宝/菜鸟" : (platform == "pdd" ? "拼多多" : "顺丰") }
     var body: some View {
         NavigationView {
@@ -369,6 +370,8 @@ struct PlatformLoginViewIOS: View {
                             try await PickupPlatformsIOS.shared.login(platform, phone: phone, code: code)
                             _ = await PickupPlatformsIOS.shared.syncAll()
                             DispatchQueue.main.async { busy = false; onDone(); mode.wrappedValue.dismiss() }
+                        } catch let v as PickupVerificationRequiredIOS {
+                            DispatchQueue.main.async { busy = false; verifyReq = PickupVerifySheetIOS(platform: v.platform, url: v.url, cookies: v.cookies); msg = "需要完成安全验证" }
                         } catch { DispatchQueue.main.async { msg = error.localizedDescription; busy = false } }
                     }
                 }.disabled(busy || phone.count < 11 || code.isEmpty)
@@ -376,6 +379,18 @@ struct PlatformLoginViewIOS: View {
             .navigationTitle("登录\(name)")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(leading: Button("取消") { mode.wrappedValue.dismiss() })
+        }
+        .sheet(item: $verifyReq) { req in
+            PickupVerifySheetView(request: req) { cookies in
+                busy = true
+                Task {
+                    do {
+                        _ = try await PickupPlatformsIOS.shared.completeVerification(platform: req.platform, cookies: cookies)
+                        _ = await PickupPlatformsIOS.shared.syncAll()
+                        DispatchQueue.main.async { busy = false; onDone(); mode.wrappedValue.dismiss() }
+                    } catch { DispatchQueue.main.async { busy = false; msg = error.localizedDescription } }
+                }
+            }
         }
     }
 }

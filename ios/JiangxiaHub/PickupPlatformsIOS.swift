@@ -2,6 +2,12 @@ import Foundation
 import CryptoKit
 import Security
 
+struct PickupVerificationRequiredIOS: Error {
+    let platform: String
+    let url: String
+    let cookies: [String: String]
+}
+
 /// iOS 快递平台账号管理：凭证用 Keychain 密钥 + AES-GCM 加密后保存在 UserDefaults。
 final class PickupPlatformsIOS {
     static let shared = PickupPlatformsIOS()
@@ -41,11 +47,41 @@ final class PickupPlatformsIOS {
         }
     }
     func login(_ platform: String, phone: String, code: String) async throws {
-        switch platform {
-        case "taobao": saveData("taobao", try await taobao.loginWithSmsCode(phone: phone, code: code))
-        case "pdd": saveData("pdd", try await pdd.loginWithSmsCode(phone: phone, code: code))
-        default: saveData("sf", try await sf.loginWithSmsCode(phone: phone, code: code))
+        do {
+            switch platform {
+            case "taobao": saveData("taobao", try await taobao.loginWithSmsCode(phone: phone, code: code))
+            case "pdd": saveData("pdd", try await pdd.loginWithSmsCode(phone: phone, code: code))
+            default: saveData("sf", try await sf.loginWithSmsCode(phone: phone, code: code))
+            }
+        } catch let e as TBPickupError {
+            if case .needsVerification(_, let url, let cookies) = e {
+                throw PickupVerificationRequiredIOS(platform: platform, url: url, cookies: cookies)
+            }
+            throw e
+        } catch let e as PDDError {
+            if case .needsVerification(_, let url, let cookies) = e {
+                throw PickupVerificationRequiredIOS(platform: platform, url: url, cookies: cookies)
+            }
+            throw e
+        } catch let e as SFPickupError {
+            if case .needsVerification(let url, let cookies) = e {
+                throw PickupVerificationRequiredIOS(platform: platform, url: url, cookies: cookies)
+            }
+            throw e
         }
+    }
+
+    /// WebView 完成安全验证后，把网页 Cookie 交回平台适配器完成登录并保存凭证。
+    func completeVerification(platform: String, cookies: [String: String]) async throws -> String {
+        switch platform {
+        case "taobao":
+            saveData("taobao", try await taobao.completeVerification(cookies: cookies))
+        case "pdd":
+            saveData("pdd", try await pdd.completeVerification(cookies: cookies))
+        default:
+            saveData("sf", try await sf.completeVerification(cookies: cookies))
+        }
+        return platform
     }
     func syncAll() async -> String {
         var msgs: [String] = []

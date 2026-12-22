@@ -94,6 +94,11 @@
 
 ## 最近更新
 
+### v0.6.6
+- iOS 快递取件平台短信登录遇到图形/安全验证（淘宝/菜鸟 login_check、拼多多风控等）时，自动弹出官方 WKWebView 验证页；完成验证后采集 WebView Cookie 调用 completeVerification 完成登录并自动同步取件码。
+- 版本号 Android 0.6.6（91）/ iOS 0.6.6（61）。
+
+
 ### v0.6.5
 - iOS 课表长按课程改为弹出课程操作：显示课程信息、停课、调课。停课按当前周次从 weeks 中移除（保留其他周）并可撤销；调课可选目标周次/周几/具体日期（同步）与开始/结束节次，自动移除原周次并新增目标日期一次性课程，可撤销。
 - 从 v0.6.5 起 GitHub Release 附件仅使用稳定文件名 `JiangxiaHub.apk` / `JiangxiaHub.ipa`，旧版本号后缀文件不再上传；版本号写入 Release 说明。
