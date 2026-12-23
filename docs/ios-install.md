@@ -1,6 +1,6 @@
 # iOS 版安装与使用教程
 
-江夏校园通 iOS 版以**未签名 ipa** 形式发布在 [GitHub Releases](https://github.com/25lwww/jiangxia-hub/releases/latest)（文件名 `JiangxiaHub-<版本>.ipa`）。
+江夏校园通 iOS 版以**未签名 ipa** 形式发布在 [GitHub Releases](https://github.com/25lwww/jiangxia-hub/releases/latest)（文件名 `JiangxiaHub.ipa`）。
 
 iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 Apple ID 对 ipa 签名后安装。下面是最常用的两种方式，任选其一即可。
 
@@ -9,7 +9,7 @@ iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 
 - iPhone 需 **iOS 14 或更高版本**；
 - 一台 Windows 或 macOS 电脑（只需第一次安装和证书过期后重签时用到电脑）；
 - 一个可正常登录的 **Apple ID**（免费个人账号即可，无需付费开发者账号）；
-- 最新版 `JiangxiaHub-<版本>.ipa`，从 Releases 页面下载。
+- 最新版 `JiangxiaHub.ipa`，从 Releases 页面下载。
 
 > 免费 Apple ID 签名的应用**证书 7 天有效**：到期后图标还在但打开会闪退，重新用电脑签一次即可（数据不会丢）。
 > 同一个免费账号最多同时安装 3 个自签名应用。
@@ -28,7 +28,7 @@ iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 
 1. 从 <https://sideloadly.io/> 下载并安装 Sideloadly；
 2. 用数据线连接 iPhone，在手机上点「信任此电脑」；
 3. 打开 Sideloadly：
-   - **IPA** 框选择下载好的 `JiangxiaHub-<版本>.ipa`；
+   - **IPA** 框选择下载好的 `JiangxiaHub.ipa`；
    - **Apple ID** 填你的 Apple ID；
    - 左侧 **iDevice** 选择你的 iPhone；
 4. 点击 **Start**，按提示输入 Apple ID 密码或双重认证验证码；
@@ -42,7 +42,7 @@ iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 
 - 缺点：需要手机和电脑在同一wifi下，且续签依赖电脑的运行
 1. 电脑安装 AltServer，把 AltStore 安装到手机（AltStore 官方教程：<https://altstore.io/>）；
 2. 在 AltStore 中登录同一个 Apple ID；
-3. 用数据线连接电脑后，在 AltStore 的「My Apps → +」里选择 `JiangxiaHub-<版本>.ipa` 安装；
+3. 用数据线连接电脑后，在 AltStore 的「My Apps → +」里选择 `JiangxiaHub.ipa` 安装；
 4. 安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书；
 5. AltStore 会在电脑同 Wi-Fi 下自动续签（需保持 AltServer 运行），避免 7 天过期。
 
