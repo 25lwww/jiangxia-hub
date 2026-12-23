@@ -98,6 +98,7 @@
 - 双端更新检查优先走 gh-proxy 加速接口（`https://gh-proxy.com/https://api.github.com/...`），失败后自动回退 GitHub 官方接口。
 - 检测到新版本后，更新下载链接按版本号统一改写为加速直链：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`（iOS 为 `JiangxiaHub.ipa`）；「浏览器打开」与「应用内下载」都使用该链接。
 - 失败/兜底提示与更新日志仍解析官方 Release 数据，页面链接也改为 gh-proxy 加速入口。
+- 修复 Android「已取 X 天清除」里的天数选项被挤压（第 30 天）：选项行改为横向滚动，不再被压缩。
 - 版本号 Android 0.7.1（97）/ iOS 0.7.1（67）。
 
 ### v0.7.0

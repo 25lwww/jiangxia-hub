@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -218,7 +219,7 @@ object ExpressLauncher {
             AlertDialog(onDismissRequest={showRetention=false},title={Text("已取件自动清除天数")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("标记为已取的取件码会在超过指定天数后自动删除，默认 7 天。",fontSize=12.sp,color=secondary)
                 OutlinedTextField(daysText,{daysText=it.filter(Char::isDigit)},label={Text("天数（1-365）")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){ listOf(1,3,7,14,30).forEach{d->FilterChip(daysText==d.toString(),{daysText=d.toString()},label={Text("${d}天")})} }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){ listOf(1,3,7,14,30).forEach{d->FilterChip(daysText==d.toString(),{daysText=d.toString()},label={Text("${d}天",maxLines=1,softWrap=false)})} }
             }},confirmButton={TextButton(onClick={
                 val d=daysText.toIntOrNull()?.coerceIn(1,365)?:7
                 PickupStore.setRetentionDays(context,d);retention=d;items=PickupStore.load(context);showRetention=false
