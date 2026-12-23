@@ -291,12 +291,15 @@ class MainActivity:ComponentActivity(){
   }
   rescheduleLesson?.let{l->
    val term=plan.currentTerm(date)
-   var targetDate by remember(l.id){mutableStateOf(date)}
+   val curWeek=term.week(date)
+   var targetDate by remember(l.id){mutableStateOf(
+    runCatching{LocalDate.parse(l.date)}.getOrNull()
+     ?:term.firstMonday().plusWeeks((curWeek-1).toLong()).plusDays((l.day.coerceIn(1,7)-1).toLong()))}
    var firstP by remember(l.id){mutableStateOf(l.first)}
    var lastP by remember(l.id){mutableStateOf(l.last)}
    AlertDialog(onDismissRequest={rescheduleLesson=null},title={Text("调课")},
     text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-     Text("${l.name} · 原第${term.week(date)}周 周${weekNames[date.dayOfWeek.value-1]} ${l.first}-${l.last}节",fontSize=12.sp,color=secondary)
+     Text("${l.name} · 原第${curWeek}周 周${weekNames[l.day.coerceIn(1,7)-1]} ${l.first}-${l.last}节",fontSize=12.sp,color=secondary)
      Row(verticalAlignment=Alignment.CenterVertically){
       TextButton(onClick={targetDate=targetDate.minusWeeks(1)}){Text("◀ 周")}
       Text("第${term.week(targetDate)}周",Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)

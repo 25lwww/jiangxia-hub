@@ -531,7 +531,12 @@ struct RescheduleIOS: View {
         self.palette = palette
         self.onCancel = onCancel
         self.onApply = onApply
-        _targetDate = State(initialValue: baseDate)
+        // 默认目标按「这门课自己的星期」来：单次课程用其日期，周课用当前教学周里该课的星期几
+        let week = term.week(baseDate)
+        let weekMonday = HubDate.add(term.firstMonday, days: (week - 1) * 7)
+        let lessonDay = max(0, min(6, lesson.day - 1))
+        let defaultDate = HubDate.parse(lesson.date) ?? HubDate.add(weekMonday, days: lessonDay)
+        _targetDate = State(initialValue: defaultDate)
         _first = State(initialValue: lesson.first)
         _last = State(initialValue: lesson.last)
     }
@@ -539,8 +544,14 @@ struct RescheduleIOS: View {
     var body: some View {
         let week = term.week(targetDate)
         let monday = HubDate.monday(targetDate)
+        let originalWeek = HubDate.parse(lesson.date).map { term.week($0) } ?? term.week(baseDate)
         NavigationView {
             Form {
+                Section {
+                    Text("原：第\(originalWeek)周 · 星期\(HubTimes.weekNames[max(0, min(6, lesson.day - 1))]) · 第\(lesson.first)-\(lesson.last)节")
+                        .font(.system(size: 12))
+                        .foregroundColor(palette.secondary)
+                }
                 Section(header: Text("目标周次 / 日期（同步）")) {
                     HStack {
                         Button(action: { targetDate = HubDate.add(targetDate, days: -7) }) {
