@@ -492,7 +492,14 @@ struct LessonActionMenuIOS: View {
                 if !lesson.teacher.isEmpty { Text("教师：\(lesson.teacher)").font(.system(size: 13)).foregroundColor(palette.secondary) }
                 Spacer()
                 Button(action: onSkip) {
-                    Text("停课").frame(maxWidth: .infinity).padding(.vertical, 12).background(palette.surface).cornerRadius(12).foregroundColor(palette.fg)
+                    Text("停课")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: 0xD64545).opacity(0.10))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: 0xD64545).opacity(0.65), lineWidth: 1))
+                        .cornerRadius(12)
+                        .foregroundColor(Color(hex: 0xD64545))
                 }.buttonStyle(PlainButtonStyle())
                 Button(action: onReschedule) {
                     Text("调课").frame(maxWidth: .infinity).padding(.vertical, 12).background(palette.accent).cornerRadius(12).foregroundColor(.white)
@@ -536,20 +543,29 @@ struct RescheduleIOS: View {
             Form {
                 Section(header: Text("目标周次 / 日期（同步）")) {
                     HStack {
-                        Button("◀ 周") { targetDate = HubDate.add(targetDate, days: -7) }
+                        Button(action: { targetDate = HubDate.add(targetDate, days: -7) }) {
+                            Text("◀ 上一周").font(.system(size: 13))
+                        }.buttonStyle(BorderlessButtonStyle())
                         Spacer()
                         Text("第\(week)周 · 星期\(HubTimes.weekNames[HubDate.weekday(targetDate) - 1])").font(.system(size: 14, weight: .semibold))
                         Spacer()
-                        Button("周 ▶") { targetDate = HubDate.add(targetDate, days: 7) }
+                        Button(action: { targetDate = HubDate.add(targetDate, days: 7) }) {
+                            Text("下一周 ▶").font(.system(size: 13))
+                        }.buttonStyle(BorderlessButtonStyle())
                     }
                     HStack(spacing: 4) {
                         ForEach(0..<7, id: \.self) { i in
-                            Button(HubTimes.weekNames[i]) {
-                                targetDate = HubDate.add(monday, days: i)
+                            Button(action: { targetDate = HubDate.add(monday, days: i) }) {
+                                Text(HubTimes.weekNames[i])
+                                    .font(.system(size: 12, weight: targetDate == HubDate.add(monday, days: i) ? .bold : .regular))
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                                    .foregroundColor(targetDate == HubDate.add(monday, days: i) ? palette.accent : palette.secondary)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(targetDate == HubDate.add(monday, days: i) ? palette.accent.opacity(0.12) : Color.clear)
+                                    )
                             }
-                            .font(.system(size: 12, weight: targetDate == HubDate.add(monday, days: i) ? .bold : .regular))
-                            .frame(maxWidth: .infinity)
-                            .foregroundColor(targetDate == HubDate.add(monday, days: i) ? palette.accent : palette.secondary)
+                            .buttonStyle(BorderlessButtonStyle())
                         }
                     }
                     DatePicker("具体日期", selection: $targetDate, displayedComponents: .date)
@@ -561,15 +577,31 @@ struct RescheduleIOS: View {
                 Section {
                     Text("调课后原周次会移除该课程，并新增目标日期/节次的一次性课程；可撤销。")
                         .font(.system(size: 12)).foregroundColor(palette.secondary)
-                    Button("确认调课") {
-                        if last < first { last = first }
-                        onApply(targetDate, first, last)
+                    HStack(spacing: 12) {
+                        Button(action: onCancel) {
+                            Text("取消")
+                                .font(.system(size: 15, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(palette.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.secondary.opacity(0.35), lineWidth: 1))
+                                .foregroundColor(palette.secondary)
+                        }
+                        .buttonStyle(BorderlessButtonStyle())
+                        Button(action: {
+                            if last < first { last = first }
+                            onApply(targetDate, first, last)
+                        }) {
+                            Text("确认调课")
+                                .font(.system(size: 15, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(palette.accent))
+                                .foregroundColor(.white)
+                        }
+                        .buttonStyle(BorderlessButtonStyle())
                     }
-                    .frame(maxWidth: .infinity)
-                    .foregroundColor(palette.accent)
-                    Button("取消") { onCancel() }
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(palette.secondary)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
             }
             .navigationTitle("调课")
