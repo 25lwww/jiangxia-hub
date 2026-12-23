@@ -94,6 +94,12 @@
 
 ## 最近更新
 
+### v0.7.1
+- 双端更新检查优先走 gh-proxy 加速接口（`https://gh-proxy.com/https://api.github.com/...`），失败后自动回退 GitHub 官方接口。
+- 检测到新版本后，更新下载链接按版本号统一改写为加速直链：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`（iOS 为 `JiangxiaHub.ipa`）；「浏览器打开」与「应用内下载」都使用该链接。
+- 失败/兜底提示与更新日志仍解析官方 Release 数据，页面链接也改为 gh-proxy 加速入口。
+- 版本号 Android 0.7.1（97）/ iOS 0.7.1（67）。
+
 ### v0.7.0
 - 修复双端「调课」默认参数：原星期 / 目标星期都按选中课程自己的星期来，不再使用当前选中日期（当天）的星期；单次课程默认用其原日期，周课默认落在当前教学周该课的星期几；节次保持默认取课程节次。
 - iOS 调课弹窗补充「原：第 X 周 · 星期 X · 第 X-X 节」信息行，与 Android 对齐。
@@ -176,15 +182,14 @@
 
 ## 国内下载加速
 
-## 国内下载加速
-
 - 稳定直链（每个 Release 都会同时上传同名文件，永远指向最新版）：
   - Android：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
   - iOS：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
-- 国内加速前缀（把 GitHub 链接拼在前缀后即可，例如 gh-proxy.com）：
-  - Android：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
-  - iOS：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
-  - Release 页面加速：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/releases/latest`
+- 国内加速直链（App 内检测到更新后也会自动使用这一形式，按版本号拼出）：
+  - Android：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`
+  - iOS：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.ipa`
+  - 更新检查接口：`https://gh-proxy.com/https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest`（失败回退官方 API）
+  - Release 页面：`https://gh-proxy.com/#https://github.com/25lwww/jiangxia-hub/releases/latest`
 - 公共加速节点可能变动或限速，如果 `gh-proxy.com` 不可用，可换用 `https://ghfast.top/`、`https://ghproxy.net/` 等前缀（用法相同）；也可以把仓库导入到 Gitee/GitCode 等国内代码托管平台（手动上传 Release 附件或镜像仓库）。
 - 源码 ZIP 加速：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/archive/refs/heads/main.zip`
 
