@@ -139,17 +139,49 @@ final class PickupPlatformsIOS {
         return msgs.isEmpty ? "还没有登录任何平台账号" : "同步完成：" + msgs.joined(separator: "；")
     }
     func exportAccounts() -> String {
-        var out: [String: String] = [:]
-        if let c = loadData("taobao", as: TBPickupCredential.self), let d = try? JSONEncoder().encode(c) { out["taobao"] = d.base64EncodedString() }
-        if let c = loadData("pdd", as: PDDCredential.self), let d = try? JSONEncoder().encode(c) { out["pdd"] = d.base64EncodedString() }
-        if let c = loadData("sf", as: SFPickupCredential.self), let d = try? JSONEncoder().encode(c) { out["sf"] = d.base64EncodedString() }
-        return (try? JSONSerialization.data(withJSONObject: out)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        // 与 Android 统一：JSON 数组 [{source,token,extra,capturedAt}]
+        var out: [[String: Any]] = []
+        if let c = loadData("taobao", as: TBPickupCredential.self) {
+            out.append(["source": "TAOBAO", "token": c.token, "extra": c.extra, "capturedAt": NSNumber(value: c.capturedAt)])
+        }
+        if let c = loadData("pdd", as: PDDCredential.self) {
+            out.append(["source": "PDD", "token": c.token, "extra": c.extra, "capturedAt": NSNumber(value: c.capturedAt)])
+        }
+        if let c = loadData("sf", as: SFPickupCredential.self) {
+            out.append(["source": "SF", "token": c.token, "extra": c.extra, "capturedAt": NSNumber(value: c.capturedAt)])
+        }
+        return (try? JSONSerialization.data(withJSONObject: out)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
     func importAccounts(_ json: String) {
-        guard let data = json.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return }
-        if let s = obj["taobao"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(TBPickupCredential.self, from: d) { saveData("taobao", c) }
-        if let s = obj["pdd"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(PDDCredential.self, from: d) { saveData("pdd", c) }
-        if let s = obj["sf"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(SFPickupCredential.self, from: d) { saveData("sf", c) }
+        guard let data = json.data(using: .utf8), let root = try? JSONSerialization.jsonObject(with: data) else { return }
+        // 兼容旧版 iOS 备份：{"taobao":"<base64>","pdd":"<base64>","sf":"<base64>"}
+        if let obj = root as? [String: String] {
+            if let s = obj["taobao"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(TBPickupCredential.self, from: d) { saveData("taobao", c) }
+            if let s = obj["pdd"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(PDDCredential.self, from: d) { saveData("pdd", c) }
+            if let s = obj["sf"], let d = Data(base64Encoded: s), let c = try? JSONDecoder().decode(SFPickupCredential.self, from: d) { saveData("sf", c) }
+            return
+        }
+        // Android 备份/新版 iOS：数组
+        guard let arr = root as? [[String: Any]] else { return }
+        for o in arr {
+            guard let source = (o["source"] as? String)?.uppercased(),
+                  let token = o["token"] as? String, !token.isEmpty else { continue }
+            var extra: [String: String] = [:]
+            if let e = o["extra"] as? [String: Any] {
+                for (k, v) in e { extra[k] = (v as? String) ?? "\(v)" }
+            }
+            let capturedAt = (o["capturedAt"] as? NSNumber)?.int64Value ?? 0
+            switch source {
+            case "TAOBAO":
+                saveData("taobao", TBPickupCredential(source: .taobao, token: token, extra: extra, capturedAt: capturedAt))
+            case "PDD":
+                saveData("pdd", PDDCredential(source: .pdd, token: token, extra: extra, capturedAt: capturedAt))
+            case "SF":
+                saveData("sf", SFPickupCredential(source: .sf, token: token, extra: extra, capturedAt: capturedAt))
+            default:
+                break
+            }
+        }
     }
 
     func taobaoIdentity() async throws -> TBIdentityCode {

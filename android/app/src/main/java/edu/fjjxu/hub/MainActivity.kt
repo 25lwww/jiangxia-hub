@@ -233,7 +233,7 @@ class MainActivity:ComponentActivity(){
    ){
     listOf("首页","课表","生活","我的").forEach { item ->
      val icon=when(item){"首页"->"home";"课表"->"calendar";"生活"->"life";"工具"->"tools";else->"person"}
-     NavigationBarItem(selected=section==item,onClick={if(section!=item){hapticTap(activity);if(item=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
+     NavigationBarItem(selected=section==item,onClick={if(section!=item){if(plan.haptic)hapticTap(activity);if(item=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
     }
    }
   }){padding->
@@ -365,7 +365,8 @@ class MainActivity:ComponentActivity(){
    }
    val periodHeights=List(13){64.dp}
    val scheduleHeight=periodHeights.fold(0.dp){sum,h->sum+h}
-   Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal=3.dp).verticalScroll(rememberScrollState())){
+   Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal=3.dp).verticalScroll(rememberScrollState())){
+    Row(Modifier.fillMaxWidth().height(scheduleHeight)){
     Column(Modifier.width(40.dp).height(scheduleHeight)){
      periodHeights.forEachIndexed{index,h->
       Column(Modifier.fillMaxWidth().height(h),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
@@ -433,6 +434,8 @@ class MainActivity:ComponentActivity(){
       }
      }
     }
+    }
+    Text("单击课程进行编辑，长按可快捷调课/停课\n注：停课只会去掉当周这节课，不影响后续单双周安排",fontSize=10.sp,color=secondary,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=10.dp))
   }
  }
 
@@ -743,7 +746,7 @@ class MainActivity:ComponentActivity(){
     }
     if(debugResult.isNotBlank())Text(debugResult,fontSize=11.sp,color=secondary)
   }}
-  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
+  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("菜单震动反馈",plan.haptic,fg){update(plan.copy(haptic=it))};SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
    OutlinedButton(onClick={requestPinWidget(activity)},modifier=Modifier.padding(top=6.dp)){Text("添加桌面小组件",fontSize=13.sp)}}}
   Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)

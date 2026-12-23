@@ -56,7 +56,12 @@ final class XtStoreIOS: ObservableObject {
     }
     func importBackup(_ o: [String: Any], overwrite: Bool) {
         var incoming: [XtNoticeIOS] = []
-        if let arr = o["notices"] as? [[String: Any]] {
+        // Android 导出的是 JSON 字符串，iOS 导出的是数组，两种都接。
+        var arr = o["notices"] as? [[String: Any]]
+        if arr == nil, let s = o["notices"] as? String, let d = s.data(using: .utf8) {
+            arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]]
+        }
+        if let arr = arr {
             for item in arr {
                 if let d = try? JSONSerialization.data(withJSONObject: item), let n = try? JSONDecoder().decode(XtNoticeIOS.self, from: d) { incoming.append(n) }
             }
@@ -64,7 +69,7 @@ final class XtStoreIOS: ObservableObject {
         notices = overwrite ? incoming : (notices + incoming).reduce(into: [XtNoticeIOS]()) { acc, n in if !acc.contains(where: { $0.id == n.id }) { acc.append(n) } }
         let rd = Set((o["readIds"] as? [String]) ?? [])
         let ad = Set((o["archivedIds"] as? [String]) ?? [])
-        if overwrite { readIds = rd; archivedIds = ad; lastSync = (o["lastSync"] as? Double) ?? 0 }
+        if overwrite { readIds = rd; archivedIds = ad; lastSync = (o["lastSync"] as? NSNumber)?.doubleValue ?? 0 }
         else { readIds.formUnion(rd); archivedIds.formUnion(ad) }
         save()
     }

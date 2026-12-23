@@ -72,6 +72,13 @@ struct ScheduleView: View {
                         .padding(.vertical, 3)
                 }
                 grid(term: term, monday: monday, plan: plan, palette: palette)
+                Text("单击课程进行编辑，长按可快捷调课/停课\n注：停课只会去掉当周这节课，不影响后续单双周安排")
+                    .font(.system(size: 10))
+                    .foregroundColor(palette.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 18)
             }
         }
         .background(palette.bg.ignoresSafeArea())
@@ -641,4 +648,3 @@ struct CoursePreviewCard: View {
         .padding(24)
     }
 }
-

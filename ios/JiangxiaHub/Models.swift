@@ -282,6 +282,7 @@ struct Plan: Codable, Equatable {
     var sound: Int
     var weekend: Bool
     var theme: Int
+    var haptic: Bool
     var full: Bool
     var showOtherWeeks: Bool
     var commonServices: [String]
@@ -292,7 +293,7 @@ struct Plan: Codable, Equatable {
 
     init(terms: [Term] = [Term()], activeTerm: String = "", enabled: Bool = true, strong: Bool = false,
          start: Bool = true, end: Bool = true, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
-         theme: Int = 0, full: Bool = false, showOtherWeeks: Bool = false,
+         theme: Int = 0, haptic: Bool = false, full: Bool = false, showOtherWeeks: Bool = false,
          commonServices: [String] = ["趣智校园", "快递取件", "乐校通"],
          homeGuides: [String] = ["map_1"], summary: Bool = true, summaryTime: String = "21:00") {
         self.terms = terms
@@ -306,6 +307,7 @@ struct Plan: Codable, Equatable {
         self.sound = sound
         self.weekend = weekend
         self.theme = theme
+        self.haptic = haptic
         self.full = full
         self.showOtherWeeks = showOtherWeeks
         self.commonServices = commonServices
@@ -321,7 +323,7 @@ struct Plan: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case terms, activeTerm, enabled, strong, start, end, minutes, endMinutes, sound, weekend
-        case theme, full, showOtherWeeks, commonServices, homeGuides, summary, summaryTime
+        case theme, haptic, full, showOtherWeeks, commonServices, homeGuides, summary, summaryTime
     }
 
     init(from decoder: Decoder) throws {
@@ -339,6 +341,7 @@ struct Plan: Codable, Equatable {
         sound = try c.decodeIfPresent(Int.self, forKey: .sound) ?? 0
         weekend = try c.decodeIfPresent(Bool.self, forKey: .weekend) ?? true
         theme = try c.decodeIfPresent(Int.self, forKey: .theme) ?? 0
+        haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? false
         full = try c.decodeIfPresent(Bool.self, forKey: .full) ?? false
         showOtherWeeks = try c.decodeIfPresent(Bool.self, forKey: .showOtherWeeks) ?? false
         commonServices = try c.decodeIfPresent([String].self, forKey: .commonServices) ?? ["趣智校园", "快递取件", "乐校通"]

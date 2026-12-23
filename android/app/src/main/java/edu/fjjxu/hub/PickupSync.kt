@@ -1,6 +1,7 @@
 package edu.fjjxu.hub
 
 import android.content.Context
+import android.util.Base64
 import com.palmzzu.app.data.pickup.platform.PlatformAdapter
 import com.palmzzu.app.data.pickup.platform.pdd.PddAdapter
 import com.palmzzu.app.data.pickup.platform.pdd.PddAntiContent
@@ -58,16 +59,45 @@ object PickupSync {
     }
     fun importAccounts(c: Context, json: String, overwrite: Boolean) {
         if (json.isBlank()) return
-        val arr = JSONArray(json)
-        val map = if (overwrite) mutableMapOf() else load(c)
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val src = runCatching { PickupSource.valueOf(o.optString("source")) }.getOrNull() ?: continue
-            val extra = mutableMapOf<String, String>(); val e = o.optJSONObject("extra") ?: JSONObject()
-            e.keys().forEach { k -> extra[k] = e.optString(k) }
-            map[src] = PickupCredential(src, o.optString("token"), extra, o.optLong("capturedAt"))
+        runCatching {
+            val arr = parseAccounts(json) ?: return
+            val map = if (overwrite) mutableMapOf() else load(c)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val src = runCatching { PickupSource.valueOf(o.optString("source")) }.getOrNull() ?: continue
+                val extra = mutableMapOf<String, String>(); val e = o.optJSONObject("extra") ?: JSONObject()
+                e.keys().forEach { k -> extra[k] = e.optString(k) }
+                map[src] = PickupCredential(src, o.optString("token"), extra, o.optLong("capturedAt"))
+            }
+            save(c, map)
         }
-        save(c, map)
+    }
+
+    /** 双端统一格式是 [{source,token,extra,capturedAt}]；顺带兼容 iOS 旧版备份的 {"taobao":"<base64>",...}。 */
+    private fun parseAccounts(json: String): JSONArray? {
+        val raw = json.trim()
+        if (raw.startsWith("[")) return JSONArray(raw)
+        // 旧版 iOS：顶层是对象，每个值是 base64 编码的凭证 JSON
+        val obj = JSONObject(raw)
+        val out = JSONArray()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val src = when (k.lowercase()) { "taobao" -> "TAOBAO"; "pdd" -> "PDD"; "sf" -> "SF"; else -> k.uppercase() }
+            val b64 = obj.optString(k)
+            if (b64.isBlank()) continue
+            val inner = runCatching {
+                JSONObject(String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8))
+            }.getOrNull() ?: continue
+            val extra = JSONObject()
+            inner.optJSONObject("extra")?.let { e -> e.keys().forEach { ek -> extra.put(ek, e.optString(ek)) } }
+            out.put(JSONObject()
+                .put("source", src)
+                .put("token", inner.optString("token"))
+                .put("extra", extra)
+                .put("capturedAt", inner.optLong("capturedAt")))
+        }
+        return out
     }
 
     suspend fun sendCode(c: Context, source: PickupSource, phone: String, payload: Map<String, String> = emptyMap()): Result<Unit> = withContext(Dispatchers.IO) {

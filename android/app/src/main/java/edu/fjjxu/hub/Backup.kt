@@ -95,8 +95,8 @@ private fun restoreCredentials(c: Context, payload: JSONObject) {
         }
     }
     payload.optJSONArray("webCookies")?.let { restoreWebCookies(c, it) }
-    payload.optString("xuexitongCookies").takeIf { it.isNotBlank() }?.let { XtStore.saveCookies(c, it) }
-    payload.optString("pickupAccounts").takeIf { it.isNotBlank() }?.let { PickupSync.importAccounts(c, it, true) }
+    payload.optString("xuexitongCookies").takeIf { it.isNotBlank() }?.let { runCatching { XtStore.saveCookies(c, it) } }
+    payload.optString("pickupAccounts").takeIf { it.isNotBlank() }?.let { runCatching { PickupSync.importAccounts(c, it, true) } }
 }
 
 private fun restorePickupData(c: Context, payload: JSONObject, overwrite: Boolean) {
@@ -104,7 +104,10 @@ private fun restorePickupData(c: Context, payload: JSONObject, overwrite: Boolea
     val incoming = mutableListOf<PickupStore.Item>()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        incoming.add(PickupStore.Item(o.optString("id"), o.optString("platform"), o.optString("station"), o.optString("code"), o.optLong("time"), o.optBoolean("picked"), o.optLong("pickedAt")))
+        // iOS 的 time / pickedAt 是秒（TimeInterval），Android 是毫秒；小于 1e10 视为秒。
+        fun ms(v: Long) = if (v > 0 && v < 10_000_000_000L) v * 1000 else v
+        incoming.add(PickupStore.Item(o.optString("id"), o.optString("platform"), o.optString("station"), o.optString("code"),
+            ms(o.optLong("time")), o.optBoolean("picked"), ms(o.optLong("pickedAt"))))
     }
     val base = if (overwrite) mutableListOf() else PickupStore.load(c).toMutableList()
     incoming.forEach { item -> if (base.none { it.code == item.code && it.station == item.station }) base.add(item) }
@@ -118,7 +121,7 @@ private fun restoreXuexitongData(c: Context, payload: JSONObject, overwrite: Boo
 
 private val SETTING_KEYS = listOf(
     "enabled", "strong", "start", "end", "minutes", "endMinutes", "sound", "weekend", "theme",
-    "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
+    "haptic", "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 )
 
 private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)

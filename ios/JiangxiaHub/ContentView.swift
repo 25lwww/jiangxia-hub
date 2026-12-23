@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @EnvironmentObject var store: PlanStore
@@ -38,6 +39,13 @@ struct ContentView: View {
                 .tag(3)
             }
             .accentColor(palette.accent)
+            .onChange(of: router.tab) { _ in
+                if store.plan.haptic {
+                    let g = UIImpactFeedbackGenerator(style: .light)
+                    g.prepare()
+                    g.impactOccurred()
+                }
+            }
 
             if let undo = router.undo {
                 HStack(spacing: 12) {

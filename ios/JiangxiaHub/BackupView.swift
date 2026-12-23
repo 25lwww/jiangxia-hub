@@ -469,7 +469,7 @@ private let backupParts: [(String, String, String)] = [
 
 private let backupSettingKeys = [
     "enabled", "strong", "start", "end", "minutes", "endMinutes", "sound", "weekend", "theme",
-    "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
+    "haptic", "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 ]
 
 private func partsSummary(_ parts: Set<String>) -> String {
@@ -530,7 +530,11 @@ private func applyPickupPayload(_ payload: [String: Any], overwrite: Bool) {
     guard let arr = payload["pickupItems"] as? [[String: Any]] else { return }
     let incoming: [PickupItemIOS] = arr.compactMap { o in
         guard let code = o["code"] as? String, !code.isEmpty else { return nil }
-        return PickupItemIOS(id: (o["id"] as? String) ?? UUID().uuidString, platform: (o["platform"] as? String) ?? "备份", station: (o["station"] as? String) ?? "", code: code, picked: (o["picked"] as? Bool) ?? false, pickedAt: (o["pickedAt"] as? Double) ?? 0, time: (o["time"] as? Double) ?? Date().timeIntervalSince1970)
+        // Android 的 time / pickedAt 是毫秒，iOS 是秒；大于 1e10 视为毫秒。
+        func sec(_ v: Double) -> Double { v > 10_000_000_000 ? v / 1000 : v }
+        let pickedAt = sec((o["pickedAt"] as? NSNumber)?.doubleValue ?? 0)
+        let time = sec((o["time"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970)
+        return PickupItemIOS(id: (o["id"] as? String) ?? UUID().uuidString, platform: (o["platform"] as? String) ?? "备份", station: (o["station"] as? String) ?? "", code: code, picked: (o["picked"] as? Bool) ?? false, pickedAt: pickedAt, time: time)
     }
     if overwrite { PickupStoreIOS.save(incoming); return }
     var list = PickupStoreIOS.load()

@@ -132,6 +132,9 @@ struct MeView: View {
                 // 偏好设置
                 VStack(alignment: .leading, spacing: 8) {
                     Text("偏好设置").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
+                    Toggle(isOn: bind(\.haptic)) {
+                        Text("菜单震动反馈").font(.system(size: 13)).foregroundColor(palette.fg)
+                    }
                     Toggle(isOn: bind(\.full)) {
                         Text("课程完整信息").font(.system(size: 13)).foregroundColor(palette.fg)
                     }

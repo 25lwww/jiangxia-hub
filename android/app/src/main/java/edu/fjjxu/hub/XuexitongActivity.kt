@@ -63,7 +63,8 @@ object XtStore {
         return o
     }
     fun importBackup(c: Context, o: JSONObject, overwrite: Boolean) {
-        val arr = JSONArray(o.optString("notices", "[]"))
+        // iOS 导出的是 JSON 数组，Android 导出的是 JSON 字符串，两种都接。
+        val arr = o.optJSONArray("notices") ?: JSONArray(o.optString("notices", "[]"))
         val incoming = (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
         val merged = if (overwrite) incoming else (notices(c) + incoming).distinctBy { it.id }
         saveNotices(c, merged)

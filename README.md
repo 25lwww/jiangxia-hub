@@ -94,6 +94,15 @@
 
 ## 最近更新
 
+### v0.6.9
+- 课表页滚到底部新增小字提示：单击课程编辑，长按可快捷调课/停课；停课只去掉当周这节课，不影响后续单双周安排。
+- 偏好设置「课程完整信息」上方新增「菜单震动反馈」开关（默认关闭）：开启后 Android 底部栏 / iOS 底部 Tab 切换有轻触感反馈。
+- 修复双端备份跨平台恢复：
+  - 快递平台账号凭证统一为 JSON 数组 `{source,token,extra,capturedAt}`；Android 兼容旧 iOS 的 base64 对象备份，iOS 同时兼容旧版对象与 Android 数组，修复 iOS 备份导入 Android 后快递未登录。
+  - 快递取件时间在 iOS（秒）与 Android（毫秒）之间换算，避免合并后时间错乱或已取件被立刻清理。
+  - 学习通通知备份兼容数组 / JSON 字符串两种结构。
+- 版本号 Android 0.6.9（94）/ iOS 0.6.9（64）。
+
 ### v0.6.8
 - 修复双端顺丰极验滑块一直加载、随后提示加载失败：本地页面改用 https origin 加载（Android `appassets.androidplatform.net` + 原生代发极验请求，iOS `loadHTMLString` + https baseURL），并在 `initGeetest4` 强制 `https: true`，避免 gt4.js 在 `file://` 下拼出不可用接口地址。
 - 验证弹窗实时显示加载/失败状态。
