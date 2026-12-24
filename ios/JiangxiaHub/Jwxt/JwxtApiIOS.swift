@@ -98,7 +98,8 @@ enum JwxtApiIOS {
                 return
             }
             guard let data = data,
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                  let raw = try? JSONSerialization.jsonObject(with: data),
+                  let obj = raw as? [String: Any] else {
                 DispatchQueue.main.async { completion(.failure(.message("教务接口返回格式异常"))) }
                 return
             }

@@ -94,7 +94,7 @@ enum JwxtSessionIOS {
     /// 用快照填充 URLSession 的 HTTPCookieStorage（原生课表/成绩/考试接口使用）。
     static func seedHTTPCookies() {
         let storage = HTTPCookieStorage.shared
-        for c in storage.cookies ?? [] where isTargetDomain(c.domain) { storage.deleteCookie(c) }
+        for c in (storage.cookies ?? []) where isTargetDomain(c.domain) { storage.deleteCookie(c) }
         for c in loadSnapshot()?.cookies ?? [] {
             if let cookie = makeCookie(c) { storage.setCookie(cookie) }
         }
