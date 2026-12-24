@@ -95,6 +95,11 @@
 
 ## 最近更新
 
+### v0.7.21
+- 双端更新下载加速直链由 v4 接口切换到 v6 接口：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`（iOS 为 `JiangxiaHub.ipa`）。
+- 版本号比较兼容本次特殊版本号 0.7.21：将其视作 0.7.2.1，保证后续 0.7.3 能正常识别为更新。
+- 版本号 Android 0.7.21（99）/ iOS 0.7.21（69）。
+
 ### v0.7.2
 - 修复双端教务课表导入丢失周次：同一门课混用「单/双周」与普通周次时，不再整门课套一个单双周条件。此前第 17 周周四第 3-4 节的「人工智能导论」等课程会被错误过滤，现已按分段解析并展开为准确周次；同步修正「物联网工程导论」「大学生心理健康教育」等混写周次课程。
 - 双端课表识别增强：同时解析教务页的「表格」与「列表」两种视图并去重；列表视图正确处理同节次多门课的合并单元格（rowspan）和字段解析；表格缺少「节/周」时回退读取「周数 / 上课地点 / 教师」。
@@ -103,7 +108,7 @@
 
 ### v0.7.1
 - 双端更新检查优先走 gh-proxy 加速接口（`https://gh-proxy.com/https://api.github.com/...`），失败后自动回退 GitHub 官方接口。
-- 检测到新版本后，更新下载链接按版本号统一改写为加速直链：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`（iOS 为 `JiangxiaHub.ipa`）；「浏览器打开」与「应用内下载」都使用该链接。
+- 检测到新版本后，更新下载链接按版本号统一改写为加速直链：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`（iOS 为 `JiangxiaHub.ipa`）；「浏览器打开」与「应用内下载」都使用该链接。
 - 失败/兜底提示与更新日志仍解析官方 Release 数据，页面链接也改为 gh-proxy 加速入口。
 - 修复 Android「已取 X 天清除」里的天数选项被挤压（第 30 天）：选项行改为横向滚动，不再被压缩。
 - 版本号 Android 0.7.1（97）/ iOS 0.7.1（67）。
@@ -124,8 +129,8 @@
   - Android：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
   - iOS：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
 - 国内加速直链（App 内检测到更新后也会自动使用这一形式，按版本号拼出）：
-  - Android：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`
-  - iOS：`https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.ipa`
+  - Android：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`
+  - iOS：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.ipa`
   - 更新检查接口：`https://gh-proxy.com/https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest`（失败回退官方 API）
   - Release 页面：`https://gh-proxy.com/#https://github.com/25lwww/jiangxia-hub/releases/latest`
 - 公共加速节点可能变动或限速，如果 `gh-proxy.com` 不可用，可换用 `https://ghfast.top/`、`https://ghproxy.net/` 等前缀（用法相同）；也可以把仓库导入到 Gitee/GitCode 等国内代码托管平台（手动上传 Release 附件或镜像仓库）。

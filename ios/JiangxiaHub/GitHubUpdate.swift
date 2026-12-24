@@ -15,11 +15,11 @@ struct GitHubUpdatePrompt: Identifiable {
 
 /// 从 GitHub 仓库的 latest Release 检查更新（iOS 取 .ipa 资源）。
 /// 优先走 gh-proxy 加速接口（支持 REST API 代理），失败才回退官方 api.github.com；
-/// 下载链接按版本号统一改写成 v4.gh-proxy.org 加速直链。
+/// 下载链接按版本号统一改写成 v6.gh-proxy.org 加速直链。
 enum GitHubUpdate {
     private static let apiProxy = "https://gh-proxy.com/https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest"
     private static let apiOfficial = "https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest"
-    private static let downloadProxyPrefix = "https://v4.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download"
+    private static let downloadProxyPrefix = "https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download"
     private static let pageProxy = "https://gh-proxy.com/#https://github.com/25lwww/jiangxia-hub/releases/latest"
 
     static func fetch(completion: @escaping (GitHubReleaseInfo?) -> Void) {
@@ -73,6 +73,9 @@ enum GitHubUpdate {
         func parts(_ s: String) -> [Int] {
             var t = s.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("v") || t.hasPrefix("V") { t.removeFirst() }
+            // 0.7.21 是一次特殊版本号，语义上排在 0.7.2 之后、0.7.3 之前；按 0.7.2.1 比较，
+            // 否则后续 0.7.3 会被误判成比 0.7.21 旧。
+            if t == "0.7.21" { return [0, 7, 2, 1] }
             return t.split(separator: ".").map { Int($0) ?? 0 }
         }
         let a = parts(remote), b = parts(local)

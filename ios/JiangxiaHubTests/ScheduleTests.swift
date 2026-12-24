@@ -94,6 +94,13 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(stableColor("数据结构"), 2)
     }
 
+    func testSpecialVersionOrdersBetween072And073() {
+        XCTAssertTrue(GitHubUpdate.isNewer("0.7.21", "0.7.2"))
+        XCTAssertTrue(GitHubUpdate.isNewer("0.7.3", "0.7.21"))
+        XCTAssertFalse(GitHubUpdate.isNewer("0.7.2", "0.7.21"))
+        XCTAssertFalse(GitHubUpdate.isNewer("0.7.21", "0.7.3"))
+    }
+
     func testEditorValidation() {
         XCTAssertTrue(Lesson.valid(weeks: "1-6,9-21", date: "", first: 1, last: 2))
         XCTAssertTrue(Lesson.valid(weeks: "1-21", date: "2026-03-10", first: 1, last: 13))
