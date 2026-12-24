@@ -303,7 +303,7 @@ struct JwxtLoginView: View {
             autoArmed = true
             autoTried = false
             status = "教务登录已失效，正在尝试自动登录…"
-            wv.load(jwxtLoginURL)
+            wv.load(URLRequest(url: jwxtLoginURL))
             return
         }
         if url.contains("jwxt.fjjxu.edu.cn/jwglxt/") && !url.contains("login_slogin") {
@@ -595,7 +595,7 @@ struct JwxtToolView: View {
             autoArmed = true
             autoTried = false
             message = "教务登录已失效，正在尝试自动登录…"
-            wv.load(jwxtLoginURL)
+            wv.load(URLRequest(url: jwxtLoginURL))
             return
         }
         if url.contains("jwxt.fjjxu.edu.cn/jwglxt/") && !url.contains("login_slogin") {
