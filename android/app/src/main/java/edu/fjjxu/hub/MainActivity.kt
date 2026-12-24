@@ -99,7 +99,7 @@ private val courseColors=listOf(
     Pair(Color(0xFFE8F1F6),Color(0xFFA9C9DB))
 )
 
-class MainActivity:ComponentActivity(){
+class MainActivity:HapticActivity(){
  private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
   if(res.values.any{it}) runCatching{ resetNotificationChannels(this) }
  }
@@ -161,6 +161,7 @@ class MainActivity:ComponentActivity(){
  var rescheduleLesson by remember { mutableStateOf<Lesson?>(null) }
  var updateDownloadId by remember { mutableLongStateOf(-1L) }
  var exitArmed by remember { mutableStateOf(false) }
+ var syncTick by remember { mutableStateOf(0) }
   var quote by remember { mutableStateOf("") }
  LaunchedEffect(Unit){
   quote=withContext(Dispatchers.IO){runCatching{HitokotoClient.fetch()}.getOrNull()}.orEmpty()
@@ -178,11 +179,48 @@ class MainActivity:ComponentActivity(){
   }
  }
  fun update(p:Plan){plan=p;PlanStore.save(activity,p)}
+ fun showUndo(message:String,backup:Plan){
+  uiScope.launch{
+   val res=snackbarHostState.showSnackbar(message,"撤销",duration=SnackbarDuration.Long)
+   if(res==SnackbarResult.ActionPerformed)update(backup)
+  }
+ }
+ fun silentUpdateSchedule(){
+  val ctx=activity.applicationContext
+  val term=PlanStore.load(ctx).currentTerm()
+  if(term.lessons.isEmpty()){
+   JwxtSync.record(ctx,"更新失败：当前课表为空，请先手动导课")
+   Toast.makeText(activity,"当前课表为空，请先点「手动导课」",Toast.LENGTH_LONG).show()
+   syncTick++
+   return
+  }
+  uiScope.launch{
+   Toast.makeText(activity,"正在更新当前课表…",Toast.LENGTH_SHORT).show()
+   when(val r=withContext(Dispatchers.IO){JwxtApi.fetchSchedule(ctx,term)}){
+    is JwxtApi.ApiResult.Ok->{
+     if(r.data.isEmpty()){JwxtSync.record(ctx,"更新失败：教务返回空课表");Toast.makeText(activity,"教务返回空课表，未改动本地课表",Toast.LENGTH_LONG).show()}
+     else{
+      val latest=PlanStore.load(ctx)
+      val merged=JwxtApi.updateSchedule(ctx,latest,term.title,r.data)
+      update(merged)
+      JwxtSync.setManualMigrated(ctx)
+      JwxtSync.record(ctx,"更新成功：${r.data.size} 门课程")
+      Toast.makeText(activity,"课表已更新：${r.data.size} 门课程",Toast.LENGTH_LONG).show()
+     }
+    }
+    JwxtApi.ApiResult.Expired->{JwxtSync.record(ctx,"更新失败：教务登录已失效，自动登录未成功");Toast.makeText(activity,"教务登录已失效，请打开手动导课重新登录",Toast.LENGTH_LONG).show()}
+    is JwxtApi.ApiResult.Error->{JwxtSync.record(ctx,"更新失败：${r.message}");Toast.makeText(activity,"更新失败：${r.message}",Toast.LENGTH_LONG).show()}
+   }
+   syncTick++
+  }
+ }
  fun openShortcut(name:String){
   when(name){
    "趣智校园","快递取件"->{subOrigin=if(section=="生活")"生活" else "首页";section=name}
    "生活","我的","课表"->{if(name=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=name}
    "教务系统","网上办事大厅"->openJwxtTool(activity,name)
+   "成绩查询"->openJwxtData(activity,"grades")
+   "考试安排"->openJwxtData(activity,"exams")
    "宿舍购电"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"购电入口：公众号->福建江夏学院->服务->智慧服务大厅->宿舍购电" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
    "故障报修"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"报修入口：公众号->福建江夏学院->服务->智慧服务大厅->在线报修" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
    "乐校通"->LifeLinks.jumpLexiaotong(activity)
@@ -223,6 +261,7 @@ class MainActivity:ComponentActivity(){
   if(exitArmed){delay(2000);exitArmed=false}
  }
  MaterialTheme(colorScheme=scheme){
+  HubInteractionFeedback{
   Scaffold(containerColor=bg,snackbarHost={SnackbarHost(snackbarHostState)},bottomBar={
    NavigationBar(
     modifier=Modifier.fillMaxWidth(),
@@ -233,13 +272,13 @@ class MainActivity:ComponentActivity(){
    ){
     listOf("首页","课表","生活","我的").forEach { item ->
      val icon=when(item){"首页"->"home";"课表"->"calendar";"生活"->"life";"工具"->"tools";else->"person"}
-     NavigationBarItem(selected=section==item,onClick={if(section!=item){if(plan.haptic)hapticTap(activity);if(item=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
+     NavigationBarItem(selected=section==item,onClick={if(section!=item){if(item=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=item}},icon={HubIcon(icon,Modifier.size(23.dp),if(section==item)accent else secondary)},label={Text(item,fontSize=11.sp)},alwaysShowLabel=true)
     }
    }
   }){padding->
    AnimatedContent(targetState=section,transitionSpec={fadeIn(tween(160)) togetherWith fadeOut(tween(120))},label="hub-section"){current->
     when(current){
-      "课表"->WeekSchedule(plan,date,{date=it},padding,fg,secondary,bg,surface,onJwxt={openJwxt(activity)},onEditTerm={termDialog=true},
+      "课表"->WeekSchedule(plan,date,{date=it},padding,fg,secondary,bg,surface,onJwxt={openJwxt(activity)},onSilentUpdate={silentUpdateSchedule()},syncTick=syncTick,onEditTerm={termDialog=true},
         onAdd={d->editor=Lesson(day=d.dayOfWeek.value);showEditor=true},
        onEdit={l->editor=l;showEditor=true},
        onSkip={l->lessonMenu=l},
@@ -249,14 +288,17 @@ class MainActivity:ComponentActivity(){
     "生活"->LifePage(fg,secondary,surface,padding,onOpen={name->openShortcut(name)})
     "趣智校园"->QizhiPage(activity,fg,secondary,surface,padding)
     "快递取件"->ExpressPage(fg,secondary,surface,padding)
-    else->MyPage(activity,plan,fg,secondary,surface,padding,::update,onUpdateFound={updateInfo=it},tick=resumeTick)
+    else->MyPage(activity,plan,fg,secondary,surface,padding,::update,onUpdateFound={updateInfo=it},tick=resumeTick,onUndo={msg,backup->showUndo(msg,backup)})
     }
    }
   }
-  if(showEditor){val initial=editor?:Lesson(day=date.dayOfWeek.value);EditDialog(initial,close={showEditor=false},save={l->update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title){val exists=t.lessons.any{it.id==l.id};t.copy(lessons=if(exists)t.lessons.map{if(it.id==l.id)l else it}else t.lessons+l)}else t}));showEditor=false},delete={val backup=plan;update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title)t.copy(lessons=t.lessons.filterNot{it.id==initial.id})else t}));showEditor=false;uiScope.launch{val res=snackbarHostState.showSnackbar("已删除：${initial.name}","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}})}
+  if(showEditor){val initial=editor?:Lesson(day=date.dayOfWeek.value);EditDialog(initial,close={showEditor=false},save={l->
+   val existing=plan.currentTerm(date).lessons.any{it.id==l.id}
+   val saved=if(existing)l else l.copy(manual=true)
+   update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title){val exists=t.lessons.any{it.id==saved.id};t.copy(lessons=if(exists)t.lessons.map{if(it.id==saved.id)saved else it}else t.lessons+saved)}else t}));showEditor=false},delete={val backup=plan;update(plan.copy(terms=plan.terms.map{t->if(t.title==plan.currentTerm(date).title)t.copy(lessons=t.lessons.filterNot{it.id==initial.id})else t}));showEditor=false;uiScope.launch{val res=snackbarHostState.showSnackbar("已删除：${initial.name}","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}})}
   if(editShortcuts)ShortcutEditor(plan.commonServices,close={editShortcuts=false},save={update(plan.copy(commonServices=it));editShortcuts=false})
   updateInfo?.let{u->
-   AlertDialog(
+   HubAlertDialog(
     onDismissRequest={if(!u.must)updateInfo=null},
     title={Text("发现新版本 ${u.version}")},
     text={Text(u.notes.ifBlank{"建议更新到最新版本"})},
@@ -268,7 +310,7 @@ class MainActivity:ComponentActivity(){
    )
   }
   lessonMenu?.let{l->
-   AlertDialog(onDismissRequest={lessonMenu=null},title={Text(l.name)},
+   HubAlertDialog(onDismissRequest={lessonMenu=null},title={Text(l.name)},
     text={Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
      Text("第${l.first}-${l.last}节 · 周${weekNames[l.day.coerceIn(1,7)-1]} · ${l.weeks}周",fontSize=13.sp,color=secondary)
      if(l.room.isNotBlank())Text("教室：${l.room}",fontSize=13.sp,color=secondary)
@@ -297,7 +339,7 @@ class MainActivity:ComponentActivity(){
      ?:term.firstMonday().plusWeeks((curWeek-1).toLong()).plusDays((l.day.coerceIn(1,7)-1).toLong()))}
    var firstP by remember(l.id){mutableStateOf(l.first)}
    var lastP by remember(l.id){mutableStateOf(l.last)}
-   AlertDialog(onDismissRequest={rescheduleLesson=null},title={Text("调课")},
+   HubAlertDialog(onDismissRequest={rescheduleLesson=null},title={Text("调课")},
     text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("${l.name} · 原第${curWeek}周 周${weekNames[l.day.coerceIn(1,7)-1]} ${l.first}-${l.last}节",fontSize=12.sp,color=secondary)
      Row(verticalAlignment=Alignment.CenterVertically){
@@ -319,7 +361,7 @@ class MainActivity:ComponentActivity(){
     confirmButton={TextButton(onClick={
      val backup=plan;val origWeek=term.week(date)
      val orig=l.copy(weeks=removeWeek(l.weeks,origWeek))
-     val moved=l.copy(id=UUID.randomUUID().toString(),weeks="1-${term.count}",first=firstP,last=lastP,day=targetDate.dayOfWeek.value,date=targetDate.toString(),skip=emptySet())
+     val moved=l.copy(id=UUID.randomUUID().toString(),weeks="1-${term.count}",first=firstP,last=lastP,day=targetDate.dayOfWeek.value,date=targetDate.toString(),skip=emptySet(),manual=true)
      update(plan.copy(terms=plan.terms.map{t->if(t.title==term.title)t.copy(lessons=t.lessons.map{if(it.id==l.id)orig else it}+moved)else t}))
      rescheduleLesson=null
      uiScope.launch{val res=snackbarHostState.showSnackbar("已调课：${l.name} → ${targetDate.monthValue}月${targetDate.dayOfMonth}日 第${firstP}-${lastP}节","撤销",duration=SnackbarDuration.Long);if(res==SnackbarResult.ActionPerformed)update(backup)}
@@ -337,19 +379,22 @@ class MainActivity:ComponentActivity(){
     date=LocalDate.now()
    })
   }
+  }
  }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable private fun WeekSchedule(plan:Plan,date:LocalDate,setDate:(LocalDate)->Unit,padding:PaddingValues,fg:Color,secondary:Color,bg:Color,surface:Color,onJwxt:()->Unit,onEditTerm:()->Unit,onAdd:(LocalDate)->Unit,onEdit:(Lesson)->Unit,onSkip:(Lesson)->Unit,focusLessonId:String?=null,onFocusEnd:()->Unit={}){
+@Composable private fun WeekSchedule(plan:Plan,date:LocalDate,setDate:(LocalDate)->Unit,padding:PaddingValues,fg:Color,secondary:Color,bg:Color,surface:Color,onJwxt:()->Unit,onSilentUpdate:()->Unit,syncTick:Int,onEditTerm:()->Unit,onAdd:(LocalDate)->Unit,onEdit:(Lesson)->Unit,onSkip:(Lesson)->Unit,focusLessonId:String?=null,onFocusEnd:()->Unit={}){
+ val context=androidx.compose.ui.platform.LocalContext.current.applicationContext
  val term=plan.currentTerm(date);val week=term.week(date).coerceIn(1,term.count);val monday=term.firstMonday().plusWeeks((week-1).toLong())
  var overlapGroup by remember{mutableStateOf<List<Pair<Lesson,Boolean>>?>(null)}
+ var showImportDialog by remember{mutableStateOf(false)}
  Column(Modifier.fillMaxSize().padding(padding)){
   Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick=onEditTerm).padding(start=7.dp)){Text("第${week}周  ▾",fontSize=21.sp,fontWeight=FontWeight.Bold,color=fg);Text(term.title,fontSize=14.sp,color=secondary)}
    IconButton(onClick={setDate(date.minusWeeks(1))}){HubIcon("left",Modifier.size(20.dp),fg)}
    IconButton(onClick={setDate(date.plusWeeks(1))}){HubIcon("right",Modifier.size(20.dp),fg)}
-    IconButton(onClick=onJwxt){HubIcon("calendar",Modifier.size(23.dp),fg)}
+    IconButton(onClick={showImportDialog=true}){HubIcon("calendar",Modifier.size(23.dp),fg)}
     IconButton(onClick={onAdd(date)}){HubIcon("plus",Modifier.size(25.dp),fg)}
   }
   Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
@@ -438,12 +483,50 @@ class MainActivity:ComponentActivity(){
      }
     }
     }
+    Text(remember(syncTick,plan){JwxtSync.statusLine(context)},fontSize=10.sp,color=secondary,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth().padding(horizontal=6.dp).padding(top=8.dp))
     Text("单击课程进行编辑，长按可快捷调课/停课\n注：停课只会去掉当周这节课，不影响后续单双周安排",fontSize=10.sp,color=secondary,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=10.dp))
   }
  }
+ if(showImportDialog){
+  var auto by remember{mutableStateOf(JwxtSync.enabled(context))}
+  var daysText by remember{mutableStateOf(JwxtSync.intervalDays(context).toString())}
+  var err by remember{mutableStateOf("")}
+  HubAlertDialog(
+   onDismissRequest={
+    val d=daysText.toIntOrNull()
+    if(!auto)JwxtSync.setAuto(context,false,JwxtSync.intervalDays(context))
+    else if(d!=null&&d in 1..30)JwxtSync.setAuto(context,true,d)
+    showImportDialog=false
+   },
+   title={Text("导课与课表更新")},
+   text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Text("当前学期：${term.title}",fontSize=12.sp,color=secondary)
+    Row(verticalAlignment=Alignment.CenterVertically){
+     Checkbox(checked=auto,onCheckedChange={auto=it})
+     Text("定期更新当前课表",Modifier.weight(1f),fontSize=13.sp,color=fg)
+     OutlinedTextField(daysText,{daysText=it.filter(Char::isDigit)},label={Text("每几天")},singleLine=true,enabled=auto,modifier=Modifier.width(96.dp))
+    }
+    if(err.isNotBlank())Text(err,fontSize=11.sp,color=MaterialTheme.colorScheme.error)
+    Text("手动导课：进入教务页面识别导入（有保存账密时会自动登录）。\n更新当前课表：静默抓取当前学期课表，覆盖以前识别的课程，保留手动添加的课程。",fontSize=11.sp,color=secondary)
+   }},
+   confirmButton={Row{
+    TextButton(onClick={
+     val days=daysText.toIntOrNull()
+     if(auto&&(days==null||days !in 1..30))err="请输入 1-30 的天数"
+     else{JwxtSync.setAuto(context,auto,days?:JwxtSync.intervalDays(context));showImportDialog=false;onJwxt()}
+    }){Text("手动导课")}
+    TextButton(onClick={
+     val days=daysText.toIntOrNull()
+     if(auto&&(days==null||days !in 1..30))err="请输入 1-30 的天数"
+     else if(term.lessons.isEmpty())err="当前课表为空，请先手动导课"
+     else{JwxtSync.setAuto(context,auto,days?:JwxtSync.intervalDays(context));showImportDialog=false;onSilentUpdate()}
+    }){Text("更新当前课表")}
+   }}
+  )
+ }
 
  overlapGroup?.let{block->
-  AlertDialog(
+  HubAlertDialog(
    onDismissRequest={overlapGroup=null},
    title={Text("重叠课程")},
    text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -563,7 +646,7 @@ class MainActivity:ComponentActivity(){
  }
  zoomGuide?.let{GuideZoomDialog(it){zoomGuide=null}}
  studyDetail?.let{n->
-  AlertDialog(onDismissRequest={studyDetail=null},title={Text(n.title)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  HubAlertDialog(onDismissRequest={studyDetail=null},title={Text(n.title)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("${n.category} · ${listOf(n.sender,n.time).filter{it.isNotBlank()}.joinToString(" · ")}",fontSize=12.sp,color=secondary)
    if(n.content.isNotBlank())Text(n.content,fontSize=13.sp,color=fg)
   }},
@@ -575,7 +658,7 @@ class MainActivity:ComponentActivity(){
  }
  if(showManage){
   val uid=runCatching{java.net.URLDecoder.decode(XtStore.cookies(ctx).split(';').map{it.trim()}.firstOrNull{it.startsWith("_uid=")||it.startsWith("UID=")}?.substringAfter('=').orEmpty(),"UTF-8")}.getOrDefault("")
-  AlertDialog(onDismissRequest={showManage=false},title={Text("学习通账号管理")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  HubAlertDialog(onDismissRequest={showManage=false},title={Text("学习通账号管理")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("个人学习通信息",fontWeight=FontWeight.SemiBold)
    Text("登录状态：已登录",fontSize=13.sp)
    Text("UID：${uid.ifBlank{"（未获取到）"}}",fontSize=13.sp)
@@ -609,7 +692,7 @@ class MainActivity:ComponentActivity(){
  var dragOffset by remember{mutableFloatStateOf(0f)}
  val rowHeight=46.dp
  val rowHeightPx=with(androidx.compose.ui.platform.LocalDensity.current){rowHeight.toPx()}
- AlertDialog(
+ HubAlertDialog(
   onDismissRequest=close,
   title={Text("编辑常用服务")},
   text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState())){
@@ -660,10 +743,11 @@ class MainActivity:ComponentActivity(){
    "乐校通" to "智能水控/16~27号楼",
    "快递取件" to "取件 / 身份码",
    "宿舍购电" to "智慧后勤服务大厅",
-   "教务系统" to "统一身份认证",
-   "网上办事大厅" to "选课 · 成绩 · 考试",
-   "第二课堂" to "二课 / 综测",
+   "成绩查询" to "教务成绩",
+   "考试安排" to "教务考试",
+   "网上办事大厅" to "选课 · 办事大厅",
    "必备指南" to "地图 / 校历",
+   "第二课堂" to "二课 / 综测",
    "故障报修" to "智慧后勤服务大厅",
    "学生缴费" to "本科生缴费入口",
    "学校官网" to "福建江夏学院"
@@ -688,7 +772,7 @@ class MainActivity:ComponentActivity(){
   }
  }
 }
-@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit,tick:Int){
+@Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit,tick:Int,onUndo:(String,Plan)->Unit){
  var showDebugSched by remember{mutableStateOf(false)}
  var showCourseTest by remember{mutableStateOf(false)}
  var debugResult by remember{mutableStateOf("")}
@@ -749,9 +833,9 @@ class MainActivity:ComponentActivity(){
     }
     if(debugResult.isNotBlank())Text(debugResult,fontSize=11.sp,color=secondary)
   }}
-  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("菜单震动反馈",plan.haptic,fg){update(plan.copy(haptic=it))};SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
+  Spacer(Modifier.height(13.dp));Surface(shape=RoundedCornerShape(21.dp),color=surface){Column(Modifier.fillMaxWidth().padding(15.dp)){Text("偏好设置",fontWeight=FontWeight.Bold,color=fg);SettingSwitch("交互震感反馈",plan.haptic,fg){update(plan.copy(haptic=it))};SettingSwitch("课程完整信息",plan.full,fg){update(plan.copy(full=it))};SettingSwitch("显示非本周课程",plan.showOtherWeeks,fg){update(plan.copy(showOtherWeeks=it))};Text("主题模式",fontSize=13.sp,color=fg);Row{listOf("跟随系统","深色","浅色").forEachIndexed{i,label->FilterChip(plan.theme==i,{update(plan.copy(theme=i))},label={Text(label)},modifier=Modifier.padding(end=4.dp))}}
    OutlinedButton(onClick={requestPinWidget(activity)},modifier=Modifier.padding(top=6.dp)){Text("添加桌面小组件",fontSize=13.sp)}}}
-  Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update)
+  Spacer(Modifier.height(13.dp));TermManager(plan,fg,secondary,surface,update,onUndo)
   Spacer(Modifier.height(13.dp));BackupPanel(plan,fg,secondary,surface,update)
   Spacer(Modifier.height(13.dp));Surface(onClick={activity.startActivity(Intent(activity,HubInfoActivity::class.java).putExtra("page","about"))},shape=RoundedCornerShape(21.dp),color=surface){Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically){Text("关于与开源致谢",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=fg);Text(" ›",fontSize=18.sp,color=secondary)}}
   Spacer(Modifier.height(13.dp));Surface(onClick={
@@ -772,7 +856,7 @@ class MainActivity:ComponentActivity(){
   var dbgSec by remember{mutableStateOf("60")}
   val notifOkNow=Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(activity,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
   val exactOkNow=Build.VERSION.SDK_INT<31||(activity.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms()?:true)
-  AlertDialog(
+  HubAlertDialog(
    onDismissRequest={showDebugSched=false},
    title={Text("定时测试通知")},
    text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -799,7 +883,7 @@ class MainActivity:ComponentActivity(){
   var ctStart by remember{mutableStateOf(LocalTime.now().plusMinutes(1).withSecond(0).withNano(0))}
   var ctEnd by remember{mutableStateOf(LocalTime.now().plusMinutes(6).withSecond(0).withNano(0))}
   val tf=java.time.format.DateTimeFormatter.ofPattern("HH:mm",Locale.CHINA)
-  AlertDialog(
+  HubAlertDialog(
    onDismissRequest={showCourseTest=false},
    title={Text("课程测试（今天）")},
    text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -822,7 +906,7 @@ class MainActivity:ComponentActivity(){
      fun nearest(arr:List<LocalTime>,t:LocalTime):Int=arr.indices.minByOrNull{Math.abs(arr[it].toSecondOfDay()-t.toSecondOfDay())}?.plus(1)?:1
      var first=nearest(starts,ctStart);var last=nearest(ends,ctEnd);if(last<first)last=first
      val term=plan.currentTerm()
-     val lesson=Lesson(name=t,weeks="1-${term.count}",first=first,last=last,day=LocalDate.now().dayOfWeek.value,date=LocalDate.now().toString(),customStart=ctStart.format(tf),customEnd=ctEnd.format(tf))
+     val lesson=Lesson(name=t,weeks="1-${term.count}",first=first,last=last,day=LocalDate.now().dayOfWeek.value,date=LocalDate.now().toString(),customStart=ctStart.format(tf),customEnd=ctEnd.format(tf),manual=true)
      update(plan.copy(terms=plan.terms.map{if(it.title==term.title)it.copy(lessons=it.lessons+lesson)else it}))
      showCourseTest=false
      Toast.makeText(activity,"已添加今天的测试课程：${ctStart.format(tf)}-${ctEnd.format(tf)}",Toast.LENGTH_LONG).show()
@@ -833,8 +917,9 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable private fun TermManager(plan:Plan,fg:Color,secondary:Color,surface:Color,update:(Plan)->Unit){
+@Composable private fun TermManager(plan:Plan,fg:Color,secondary:Color,surface:Color,update:(Plan)->Unit,onUndo:(String,Plan)->Unit){
  var pendingDelete by remember{mutableStateOf<Term?>(null)}
+ var pendingClear by remember{mutableStateOf<Term?>(null)}
  Surface(shape=RoundedCornerShape(21.dp),color=surface){
   Column(Modifier.fillMaxWidth().padding(15.dp)){
    Text("学期管理",fontWeight=FontWeight.Bold,color=fg)
@@ -842,7 +927,11 @@ class MainActivity:ComponentActivity(){
     Row(verticalAlignment=Alignment.CenterVertically){
      Text("${t.title} · ${t.lessons.size}门",Modifier.weight(1f),fontSize=12.sp,color=secondary)
      TextButton(onClick={update(plan.copy(activeTerm=t.title))}){Text(if(plan.activeTerm==t.title)"当前" else "切换")}
-     TextButton(onClick={pendingDelete=t},enabled=plan.terms.size>1){Text("删除")}
+     if(t.lessons.isNotEmpty()){
+      TextButton(onClick={pendingClear=t}){Text("清空")}
+     }else{
+      TextButton(onClick={pendingDelete=t},enabled=t.title!=plan.activeTerm&&plan.terms.size>1){Text("删除")}
+     }
     }
    }
    TextButton(onClick={
@@ -854,16 +943,30 @@ class MainActivity:ComponentActivity(){
    }){Text("＋ 新建学期")}
   }
  }
+ pendingClear?.let{t->
+  HubAlertDialog(
+   onDismissRequest={pendingClear=null},
+   title={Text("清空学期课程")},
+   text={Text("确定清空「${t.title}」的 ${t.lessons.size} 门课程吗？清空后学期仍保留，课程为 0 时可再删除。")},
+   confirmButton={TextButton(onClick={
+    val backup=plan
+    update(plan.copy(terms=plan.terms.map{if(it.title==t.title)it.copy(lessons=emptyList())else it}))
+    onUndo("已清空「${t.title}」的 ${t.lessons.size} 门课程",backup)
+    pendingClear=null
+   }){Text("清空")}},
+   dismissButton={TextButton(onClick={pendingClear=null}){Text("取消")}}
+  )
+ }
  pendingDelete?.let{t->
-  AlertDialog(
+  HubAlertDialog(
    onDismissRequest={pendingDelete=null},
    title={Text("删除学期")},
-   text={Text("确定删除「${t.title}」及其 ${t.lessons.size} 门课程吗？")},
+   text={Text("确定删除「${t.title}」吗？")},
    confirmButton={TextButton(onClick={
+    if(t.title==plan.activeTerm){pendingDelete=null;return@TextButton}
     val remaining=plan.terms.filterNot{it.title==t.title}
-    if(remaining.isNotEmpty()){
-     val newActive=if(plan.activeTerm==t.title)remaining.first().title else plan.activeTerm
-     update(plan.copy(terms=remaining,activeTerm=newActive))
+    if(remaining.isNotEmpty()&&t.lessons.isEmpty()){
+     update(plan.copy(terms=remaining,activeTerm=plan.activeTerm))
     }
     pendingDelete=null
    }){Text("删除")}},

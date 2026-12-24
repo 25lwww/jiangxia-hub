@@ -7,6 +7,8 @@ enum HubSheet: Identifiable {
     case guides
     case jwxtLogin
     case jwxtTool(String)
+    case jwxtGrades
+    case jwxtExams
     case lexSettings
 
     var id: String {
@@ -16,6 +18,8 @@ enum HubSheet: Identifiable {
         case .guides: return "guides"
         case .jwxtLogin: return "jwxtLogin"
         case .jwxtTool(let t): return "jwxtTool-\(t)"
+        case .jwxtGrades: return "jwxtGrades"
+        case .jwxtExams: return "jwxtExams"
         case .lexSettings: return "lexSettings"
         }
     }
@@ -33,6 +37,8 @@ struct HubSheetView: View {
         case .guides: GuidesView()
         case .jwxtLogin: JwxtLoginView()
         case .jwxtTool(let title): JwxtToolView(title: title)
+        case .jwxtGrades: JwxtDataView(mode: .grades)
+        case .jwxtExams: JwxtDataView(mode: .exams)
         case .lexSettings: LexiaotongSettingsView()
         }
     }
@@ -85,6 +91,8 @@ final class HubRouter: ObservableObject {
         case "教务系统": sheet = .jwxtTool("教务系统")
         case "网上办事大厅": sheet = .jwxtTool("网上办事大厅")
         case "学校官网": sheet = .jwxtTool("学校官网")
+        case "成绩查询": sheet = .jwxtGrades
+        case "考试安排": sheet = .jwxtExams
         case "乐校通": showToast(LifeLinks.jumpLexiaotong())
         case "乐校通设置": sheet = .lexSettings
         case "宿舍购电":

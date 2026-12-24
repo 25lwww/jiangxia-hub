@@ -43,6 +43,12 @@ class PlanTest {
   assertTrue(current.onWithStatus(d).single().second)
  }
 
+ @Test fun courseTitleKeyStripsTiaoPrefix(){
+  assertEquals("大学体育（1）",courseTitleKey("【调】大学体育（1）"))
+  assertEquals("大学体育（1）",courseTitleKey(" [调] 大学体育（1）"))
+  assertEquals("高等数学A（上）",courseTitleKey("高等数学A（上）"))
+ }
+
  @Test fun endReminderImmediateFiresAtExactEndTime(){
   val term=Term(start="2026-08-31",count=25,lessons=listOf(Lesson(name="人工智能导论",weeks="1-21",first=3,last=4,day=4)))
   val p=Plan(terms=listOf(term),activeTerm=term.title,end=true,endMinutes=0,summary=false)

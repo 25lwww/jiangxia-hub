@@ -62,6 +62,7 @@ final class WebHolder: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
 struct HubWebView: UIViewRepresentable {
     let holder: WebHolder
     let url: URL
+    var prepare: ((@escaping () -> Void) -> Void)? = nil
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -72,7 +73,11 @@ struct HubWebView: UIViewRepresentable {
         wv.navigationDelegate = holder
         wv.uiDelegate = holder
         holder.webView = wv
-        wv.load(URLRequest(url: url))
+        if let prepare = prepare {
+            prepare { wv.load(URLRequest(url: url)) }
+        } else {
+            wv.load(URLRequest(url: url))
+        }
         return wv
     }
 
@@ -187,6 +192,8 @@ struct JwxtLoginView: View {
     @State private var working = false
     @State private var modal: JwxtModal?
     @State private var fillMessageByCred = ""
+    @State private var autoArmed = false
+    @State private var autoTried = false
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -219,7 +226,7 @@ struct JwxtLoginView: View {
             }
 
             ZStack(alignment: .bottomTrailing) {
-                HubWebView(holder: holder, url: jwxtLoginURL)
+                HubWebView(holder: holder, url: jwxtLoginURL, prepare: { done in JwxtSessionIOS.restore { done() } })
                 KeyFAB(palette: palette, onTap: { quickFill() }, onLongPress: { modal = .creds })
                     .padding(16)
             }
@@ -251,6 +258,8 @@ struct JwxtLoginView: View {
                 if url.contains("jwxt") { return "教务系统" }
                 return "教务页面"
             }
+            holder.onFinished = { handleFinished() }
+            autoArmed = JwxtStore.loadCredentials() != nil
         }
         .sheet(item: $modal) { item in
             switch item {
@@ -283,6 +292,68 @@ struct JwxtLoginView: View {
                     }, onDismiss: { modal = nil })
                 }
                 .background(Color.black.opacity(0.001))
+            }
+        }
+    }
+
+    private func handleFinished() {
+        guard let wv = holder.webView else { return }
+        let url = wv.url?.absoluteString ?? ""
+        if url.contains("login_slogin.html") {
+            autoArmed = true
+            autoTried = false
+            status = "教务登录已失效，正在尝试自动登录…"
+            wv.load(jwxtLoginURL)
+            return
+        }
+        if url.contains("jwxt.fjjxu.edu.cn/jwglxt/") && !url.contains("login_slogin") {
+            autoArmed = false
+            autoTried = false
+            JwxtSessionIOS.captureAndSave()
+            return
+        }
+        if url.contains("authserver.fjjxu.edu.cn"), autoArmed {
+            if autoTried {
+                autoArmed = false
+                status = "自动登录未成功（可能需要验证码），请手动登录"
+            } else {
+                autoTried = true
+                status = "正在自动重新登录…"
+                if let saved = JwxtStore.loadCredentials() {
+                    autoFill(saved.account, saved.password)
+                } else {
+                    autoArmed = false
+                    status = "教务登录已失效，未保存账密，请手动登录"
+                }
+            }
+        }
+    }
+
+    private func autoFill(_ account: String, _ password: String) {
+        holder.evaluate(JwxtImport.fillJS(account: account, password: password)) { result in
+            let res = (result as? String) ?? ""
+            guard res.hasPrefix("11") else {
+                autoArmed = false
+                status = "自动登录未成功，请手动登录"
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let clickJS = "(function(){var b=document.getElementById('load')||document.querySelector('button[type=submit]');if(b){b.click();return 'clicked';}var f=document.getElementById('casLoginForm')||document.querySelector('form');if(f){f.submit();return 'submitted';}return 'nofields';})()"
+                holder.evaluate(clickJS) { r in
+                    let rr = (r as? String) ?? ""
+                    if rr.isEmpty || rr == "nofields" {
+                        autoArmed = false
+                        status = "自动登录未成功，请手动登录"
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                            let u = holder.webView?.url?.absoluteString ?? ""
+                            if autoArmed && u.contains("authserver.fjjxu.edu.cn") {
+                                autoArmed = false
+                                status = "自动登录未成功（可能需要验证码），请手动登录"
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -335,33 +406,34 @@ struct JwxtLoginView: View {
         var targetTitle = ""
         var createdTerm: Term?
         store.update { p in
-            let term = p.currentTerm(HubDate.today)
-            let baseTitle = termTitle.isEmpty ? term.title : termTitle
-            var candidate = baseTitle
-            if p.terms.contains(where: { $0.title == candidate && $0.title != term.title }) {
-                var n = 2
-                while p.terms.contains(where: { $0.title == "\(baseTitle) (\(n))" }) { n += 1 }
-                candidate = "\(baseTitle) (\(n))"
+            let active = p.terms.first(where: { $0.title == p.activeTerm }) ?? p.currentTerm(HubDate.today)
+            let desired = termTitle.isEmpty ? active.title : termTitle
+            var terms = p.terms
+            var target = terms.first(where: { $0.title == desired })
+            if target == nil {
+                let nt = Term(title: desired, start: HubDate.string(HubDate.monday(HubDate.today)), count: active.count)
+                terms.append(nt)
+                target = nt
             }
-            targetTitle = candidate
+            guard let target = target, let idx = terms.firstIndex(where: { $0.title == target.title }) else { return }
             let newLessons: [Lesson]
             if clear {
-                newLessons = lessons
+                newLessons = lessons.map { l in var c = l; c.manual = false; return c }
             } else {
-                let kept = term.lessons.filter { e in
+                let kept = terms[idx].lessons.filter { e in
                     !lessons.contains { i in
-                        i.name == e.name && i.day == e.day && i.first == e.first && i.last == e.last
+                        courseTitleKey(i.name) == courseTitleKey(e.name) && i.day == e.day && i.first == e.first && i.last == e.last
                     }
                 }
-                newLessons = kept + lessons
+                newLessons = kept + lessons.map { l in var c = l; c.manual = false; return c }
             }
-            if let idx = p.terms.firstIndex(where: { $0.title == term.title }) {
-                p.terms[idx].title = candidate
-                p.terms[idx].lessons = newLessons
-            }
-            p.activeTerm = candidate
-            createdTerm = p.terms.first(where: { $0.title == candidate })
+            terms[idx].lessons = newLessons
+            p.terms = terms
+            p.activeTerm = target.title
+            targetTitle = target.title
+            createdTerm = terms[idx]
         }
+        JwxtSyncIOS.record("手动导课：\(lessons.count) 门课程")
         modal = nil
         status = "已导入 \(lessons.count) 门课程到「\(targetTitle)」，请设定开学日期"
         if let created = createdTerm {
@@ -448,6 +520,8 @@ struct JwxtToolView: View {
     @StateObject private var holder = WebHolder()
     @State private var message = ""
     @State private var showCreds = false
+    @State private var autoArmed = false
+    @State private var autoTried = false
 
     private var quickFill: Bool { title == "教务系统" || title == "网上办事大厅" }
 
@@ -482,7 +556,7 @@ struct JwxtToolView: View {
             }
 
             ZStack(alignment: .bottomTrailing) {
-                HubWebView(holder: holder, url: jwxtToolURL(title))
+                HubWebView(holder: holder, url: jwxtToolURL(title), prepare: { done in JwxtSessionIOS.restore { done() } })
                 if quickFill {
                     KeyFAB(palette: palette, onTap: { quickFillNow() }, onLongPress: { showCreds = true })
                         .padding(16)
@@ -502,6 +576,8 @@ struct JwxtToolView: View {
                 if url.contains("authserver") { return "统一身份认证" }
                 return title
             }
+            holder.onFinished = { toolFinished() }
+            if title == "教务系统" { autoArmed = JwxtStore.loadCredentials() != nil }
         }
         .sheet(isPresented: $showCreds) {
             JwxtCredentialSheet { acc, pwd in
@@ -509,6 +585,69 @@ struct JwxtToolView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { fill(acc, pwd) }
             }
             .environmentObject(store)
+        }
+    }
+
+    private func toolFinished() {
+        guard title == "教务系统", let wv = holder.webView else { return }
+        let url = wv.url?.absoluteString ?? ""
+        if url.contains("login_slogin.html") {
+            autoArmed = true
+            autoTried = false
+            message = "教务登录已失效，正在尝试自动登录…"
+            wv.load(jwxtLoginURL)
+            return
+        }
+        if url.contains("jwxt.fjjxu.edu.cn/jwglxt/") && !url.contains("login_slogin") {
+            autoArmed = false
+            autoTried = false
+            JwxtSessionIOS.captureAndSave()
+            message = "教务登录状态有效"
+            return
+        }
+        if url.contains("authserver.fjjxu.edu.cn"), autoArmed {
+            if autoTried {
+                autoArmed = false
+                message = "自动登录未成功（可能需要验证码），请手动登录"
+            } else {
+                autoTried = true
+                message = "正在自动重新登录…"
+                if let saved = JwxtStore.loadCredentials() {
+                    autoFillTool(saved.account, saved.password)
+                } else {
+                    autoArmed = false
+                    message = "教务登录已失效，未保存账密，请手动登录"
+                }
+            }
+        }
+    }
+
+    private func autoFillTool(_ account: String, _ password: String) {
+        holder.evaluate(JwxtImport.fillJS(account: account, password: password)) { result in
+            let res = (result as? String) ?? ""
+            guard res.hasPrefix("11") else {
+                autoArmed = false
+                message = "自动登录未成功，请手动登录"
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let clickJS = "(function(){var b=document.getElementById('load')||document.querySelector('button[type=submit]');if(b){b.click();return 'clicked';}var f=document.getElementById('casLoginForm')||document.querySelector('form');if(f){f.submit();return 'submitted';}return 'nofields';})()"
+                holder.evaluate(clickJS) { r in
+                    let rr = (r as? String) ?? ""
+                    if rr.isEmpty || rr == "nofields" {
+                        autoArmed = false
+                        message = "自动登录未成功，请手动登录"
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                            let u = holder.webView?.url?.absoluteString ?? ""
+                            if autoArmed && u.contains("authserver.fjjxu.edu.cn") {
+                                autoArmed = false
+                                message = "自动登录未成功（可能需要验证码），请手动登录"
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

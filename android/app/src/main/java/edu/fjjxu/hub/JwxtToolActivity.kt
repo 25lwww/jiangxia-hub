@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -24,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val JWXT_MENU="https://jwxt.fjjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs&_t=1797461970931&echarts=1#"
 private const val EHALL_URL="https://ehall.fjjxu.edu.cn/new/index.html"
@@ -40,7 +44,7 @@ fun openJwxtTool(context:Context,name:String){
 }
 
 /** In-app pages for 教务系统、网上办事大厅 and the 智慧后勤服务大厅 (宿舍购电/故障报修). */
-class JwxtToolActivity:ComponentActivity(){
+class JwxtToolActivity:HapticActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -48,7 +52,7 @@ class JwxtToolActivity:ComponentActivity(){
         val name=intent.getStringExtra("name")?:"教务系统"
         setContent{
             MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF5577D8),background=Color(0xFFF8F9FC),surface=Color.White)){
-                JwxtToolScreen(name,onBack={finish()})
+                HubInteractionFeedback { JwxtToolScreen(name,onBack={finish()}) }
             }
         }
     }
@@ -60,6 +64,8 @@ class JwxtToolActivity:ComponentActivity(){
     var title by remember{mutableStateOf(name)}
     var web by remember{mutableStateOf<WebView?>(null)}
     var message by remember{mutableStateOf("")}
+    var autoReloginArmed by remember{mutableStateOf(false)}
+    var autoReloginTried by remember{mutableStateOf(false)}
     var showCred by remember{mutableStateOf(false)}
     val url=remember(name){toolUrl(name)}
     val quickFill=name=="教务系统"||name=="网上办事大厅"
@@ -79,6 +85,44 @@ class JwxtToolActivity:ComponentActivity(){
         if(saved==null){message="请先设置教务账密（长按右下角钥匙）";showCred=true}
         else fill(saved.first,saved.second)
     }
+    fun maybeAutoLogin(view:WebView){
+        if(!autoReloginArmed||autoReloginTried)return
+        val saved=JwxtStore.loadCredentials(context)
+        if(saved==null){autoReloginArmed=false;message="教务登录已失效，未保存账密，请手动登录";return}
+        autoReloginTried=true
+        message="正在自动重新登录…"
+        view.evaluateJavascript(JwxtSession.autoLoginJs(saved.first,saved.second)){raw->
+            val res=runCatching{JSONArray("[$raw]").optString(0)}.getOrDefault("")
+            if(res.isBlank()||res=="nofields"){
+                autoReloginArmed=false;message="自动登录未成功，请手动登录"
+            }else{
+                Handler(Looper.getMainLooper()).postDelayed({
+                    val u=view.url.orEmpty()
+                    if(autoReloginArmed&&u.contains("authserver.fjjxu.edu.cn")){
+                        autoReloginArmed=false;message="自动登录未成功（可能需要验证码），请手动登录"
+                    }
+                },5000)
+            }
+        }
+    }
+    // 先恢复上次会话并探活：有效直接进教务首页，失效回统一认证登录页。
+    LaunchedEffect(web,name,url){
+        val view=web?:return@LaunchedEffect
+        if(name=="教务系统"){
+            val header=JwxtSession.cookieHeader(context,JwxtSession.PROBE_URL)
+            if(header.isNotBlank()){
+                message="正在检查教务登录状态…"
+                val r=withContext(Dispatchers.IO){JwxtSession.probe(JwxtSession.PROBE_URL,header)}
+                    when(r.state){
+                    JwxtSession.ProbeState.VALID->{autoReloginArmed=false;autoReloginTried=false;message="教务登录状态有效"}
+                    JwxtSession.ProbeState.EXPIRED->{autoReloginArmed=true;autoReloginTried=false;message="教务登录已失效，正在尝试自动登录…";view.loadUrl(JwxtSession.AUTH_LOGIN_URL);return@LaunchedEffect}
+                    JwxtSession.ProbeState.UNKNOWN->{}
+                }
+            }
+        }
+        view.loadUrl(url)
+    }
+    DisposableEffect(Unit){onDispose{JwxtSession.captureAndSave(context)}}
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)){
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
             Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -101,9 +145,21 @@ class JwxtToolActivity:ComponentActivity(){
                         webViewClient=object:WebViewClient(){
                             override fun onPageFinished(view:WebView,pageUrl:String){
                                 title=if(pageUrl.contains("authserver"))"统一身份认证" else name
+                                if(name=="教务系统"){
+                                    when{
+                                        pageUrl.contains("login_slogin.html")->{autoReloginArmed=true;autoReloginTried=false;message="教务登录已失效，正在尝试自动登录…";view.loadUrl(JwxtSession.AUTH_LOGIN_URL)}
+                                        pageUrl.contains("jwxt.fjjxu.edu.cn/jwglxt/")->{autoReloginArmed=false;autoReloginTried=false;JwxtSession.captureAndSave(context);message="教务登录状态有效"}
+                                        pageUrl.contains("authserver.fjjxu.edu.cn")->{
+                                            if(autoReloginArmed){
+                                                if(autoReloginTried){autoReloginArmed=false;message="自动登录未成功（可能需要验证码），请手动登录"}
+                                                else maybeAutoLogin(view)
+                                            }else message="请完成统一认证登录（登录后会自动返回教务系统）"
+                                        }
+                                    }
+                                }
                             }
                         }
-                        loadUrl(url)
+                        if(name=="教务系统")JwxtSession.restore(ctx)
                     }},
                     update={view->if(web!==view)web=view},
                     modifier=Modifier.fillMaxSize()

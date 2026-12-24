@@ -2,6 +2,8 @@ package edu.fjjxu.hub
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -27,10 +29,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val LOGIN_URL="https://authserver.fjjxu.edu.cn/authserver/login?service=https://jwxt.fjjxu.edu.cn/sso/jznewsixlogin"
 
-class JwxtActivity:ComponentActivity(){
+class JwxtActivity:HapticActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -39,7 +43,7 @@ class JwxtActivity:ComponentActivity(){
         })
         setContent{
             MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF5577D8),background=Color(0xFFF8F9FC),surface=Color.White)){
-                JwxtScreen(onBack={finish()})
+                HubInteractionFeedback { JwxtScreen(onBack={finish()}) }
             }
         }
     }
@@ -50,6 +54,8 @@ class JwxtActivity:ComponentActivity(){
     var title by remember{mutableStateOf("统一身份认证")}
     var web by remember{mutableStateOf<WebView?>(null)}
     var status by remember{mutableStateOf("")}
+    var autoReloginArmed by remember{mutableStateOf(false)}
+    var autoReloginTried by remember{mutableStateOf(false)}
     var working by remember{mutableStateOf(false)}
     var showHelp by remember{mutableStateOf(false)}
     var showCred by remember{mutableStateOf(false)}
@@ -75,26 +81,48 @@ class JwxtActivity:ComponentActivity(){
         if(saved==null){status="请先设置教务账密（长按右下角钥匙）";showCred=true}
         else fillLogin(saved.first,saved.second)
     }
+    fun maybeAutoLogin(view:WebView){
+        if(!autoReloginArmed||autoReloginTried)return
+        val saved=JwxtStore.loadCredentials(context)
+        if(saved==null){autoReloginArmed=false;status="教务登录已失效，未保存账密，请手动登录";return}
+        autoReloginTried=true
+        status="正在自动重新登录…"
+        view.evaluateJavascript(JwxtSession.autoLoginJs(saved.first,saved.second)){raw->
+            val res=runCatching{JSONArray("[$raw]").optString(0)}.getOrDefault("")
+            if(res.isBlank()||res=="nofields"){
+                autoReloginArmed=false;status="自动登录未成功，请手动登录"
+            }else{
+                // 页面被验证码/滑块拦住时不会跳转，超时后停止自动尝试并让用户手动完成。
+                Handler(Looper.getMainLooper()).postDelayed({
+                    val u=view.url.orEmpty()
+                    if(autoReloginArmed&&u.contains("authserver.fjjxu.edu.cn")){
+                        autoReloginArmed=false;status="自动登录未成功（可能需要验证码），请手动登录"
+                    }
+                },5000)
+            }
+        }
+    }
     fun importLessons(lessons:List<Lesson>,clear:Boolean){
         val plan=PlanStore.load(context)
-        val term=plan.currentTerm(LocalDate.now())
-        val baseTitle=pendingTermTitle.ifBlank{term.title}
-        var targetTitle=baseTitle
-        if(plan.terms.any{it.title==targetTitle&&it.title!=term.title}){
-            var n=2
-            while(plan.terms.any{it.title=="$baseTitle ($n)"})n++
-            targetTitle="$baseTitle ($n)"
+        val active=plan.terms.firstOrNull{it.title==plan.activeTerm}?:plan.currentTerm(LocalDate.now())
+        val desiredTitle=pendingTermTitle.ifBlank{active.title}
+        var terms=plan.terms
+        var target=terms.firstOrNull{it.title==desiredTitle}
+        if(target==null){
+            target=Term(title=desiredTitle,start=LocalDate.now().monday().toString(),count=active.count)
+            terms=terms+target
         }
         val newLessons=if(clear)lessons else{
-            val kept=term.lessons.filterNot{e->lessons.any{i->i.name==e.name&&i.day==e.day&&i.first==e.first&&i.last==e.last}}
+            val kept=target.lessons.filterNot{e->lessons.any{i->courseTitleKey(i.name)==courseTitleKey(e.name)&&i.day==e.day&&i.first==e.first&&i.last==e.last}}
             kept+lessons
         }
-        val updatedTerms=plan.terms.map{t->if(t.title==term.title)t.copy(title=targetTitle,lessons=newLessons)else t}
-        val updated=plan.copy(terms=updatedTerms,activeTerm=targetTitle)
+        val updatedTerms=terms.map{if(it.title==target!!.title)it.copy(lessons=newLessons)else it}
+        val updated=plan.copy(terms=updatedTerms,activeTerm=target!!.title)
         PlanStore.save(context,updated)
+        JwxtSync.record(context,"手动导课：${lessons.size} 门课程")
         pendingImport=null
-        status="已导入 ${lessons.size} 门课程到「$targetTitle」，请设定开学日期"
-        termSetup=updatedTerms.firstOrNull{it.title==targetTitle}
+        status="已导入 ${lessons.size} 门课程到「${target!!.title}」，请设定开学日期"
+        termSetup=updatedTerms.firstOrNull{it.title==target!!.title}
     }
     fun extract(){
         val view=web
@@ -112,6 +140,25 @@ class JwxtActivity:ComponentActivity(){
                 status="识别到 ${pendingTermTitle.ifBlank{"课表"}} · ${lessons.size} 门课程，请确认导入"
             }
         }
+    }
+    // 首次进入先恢复上次会话并探活：有效直接进教务菜单，失效回统一认证登录页。
+    LaunchedEffect(web){
+        val view=web?:return@LaunchedEffect
+        val header=JwxtSession.cookieHeader(context,JwxtSession.PROBE_URL)
+        if(header.isNotBlank()){
+            status="正在检查教务登录状态…"
+            val r=withContext(Dispatchers.IO){JwxtSession.probe(JwxtSession.PROBE_URL,header)}
+            when(r.state){
+                JwxtSession.ProbeState.VALID->{autoReloginArmed=false;autoReloginTried=false;status="教务登录状态有效";view.loadUrl(JwxtSession.JWXT_MENU_URL);return@LaunchedEffect}
+                JwxtSession.ProbeState.EXPIRED->{autoReloginArmed=true;autoReloginTried=false;status="教务登录已失效，正在尝试自动登录…";view.loadUrl(LOGIN_URL);return@LaunchedEffect}
+                JwxtSession.ProbeState.UNKNOWN->{}
+            }
+        }
+        if(JwxtStore.loadCredentials(context)!=null){autoReloginArmed=true;autoReloginTried=false}
+        view.loadUrl(LOGIN_URL)
+    }
+    DisposableEffect(Unit){
+        onDispose{JwxtSession.captureAndSave(context)}
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)){
@@ -140,9 +187,20 @@ class JwxtActivity:ComponentActivity(){
                                         url.contains("jwxt")->"教务系统"
                                         else->"教务页面"
                                     }
+                                    when{
+                                        url.contains("login_slogin.html")->{autoReloginArmed=true;autoReloginTried=false;status="教务登录已失效，正在尝试自动登录…";view.loadUrl(LOGIN_URL)}
+                                        url.contains("jwxt.fjjxu.edu.cn/jwglxt/")->{autoReloginArmed=false;autoReloginTried=false;JwxtSession.captureAndSave(ctx)}
+                                        url.contains("authserver.fjjxu.edu.cn")->{
+                                            if(autoReloginArmed){
+                                                if(autoReloginTried){autoReloginArmed=false;status="自动登录未成功（可能需要验证码），请手动登录"}
+                                                else maybeAutoLogin(view)
+                                            }
+                                        }
+                                        else->{}
+                                    }
                                 }
                             }
-                            loadUrl(LOGIN_URL)
+                            if(JwxtSession.restore(ctx)>0)status="已恢复上次教务登录状态，正在验证…"
                         }
                     },
                     update={view->if(web!==view)web=view},
@@ -164,7 +222,7 @@ class JwxtActivity:ComponentActivity(){
     }
 
     if(showHelp){
-        AlertDialog(
+        HubAlertDialog(
             onDismissRequest={showHelp=false},
             title={Text("课表导入教程")},
             text={Column(Modifier.verticalScroll(rememberScrollState())){
@@ -192,7 +250,7 @@ class JwxtActivity:ComponentActivity(){
     }
 
     pendingImport?.let{lessons->
-        AlertDialog(
+        HubAlertDialog(
             onDismissRequest={pendingImport=null},
             title={Text("导入课表")},
             text={Text("识别到 ${pendingTermTitle.ifBlank{"当前学期"}} · ${lessons.size} 门课程。\n清空并导入：清空当前学期的课程后导入。\n覆盖：保留当前学期其他课程，只覆盖名称、星期、节次相同的课程。")},

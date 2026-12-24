@@ -13,6 +13,8 @@ func serviceSymbol(_ name: String) -> String {
     case "第二课堂": return "graduationcap.fill"
     case "学生缴费": return "yensign.circle.fill"
     case "必备指南": return "map.fill"
+    case "成绩查询": return "chart.bar.fill"
+    case "考试安排": return "calendar.badge.clock"
     default: return "square.grid.2x2.fill"
     }
 }
@@ -62,10 +64,11 @@ struct LifeView: View {
         ("乐校通", "智能水控/16~27号楼"),
         ("快递取件", "取件 / 身份码"),
         ("宿舍购电", "智慧后勤服务大厅"),
-        ("教务系统", "统一身份认证"),
-        ("网上办事大厅", "选课 · 成绩 · 考试"),
-        ("第二课堂", "二课 / 综测"),
+        ("成绩查询", "教务成绩"),
+        ("考试安排", "教务考试"),
+        ("网上办事大厅", "选课 · 办事大厅"),
         ("必备指南", "地图 / 校历"),
+        ("第二课堂", "二课 / 综测"),
         ("故障报修", "智慧后勤服务大厅"),
         ("学生缴费", "本科生缴费入口"),
         ("学校官网", "福建江夏学院")
