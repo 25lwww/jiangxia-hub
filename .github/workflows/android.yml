@@ -31,13 +31,13 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --console=plain
 
       - name: Name apk
         run: |
           cd android
           VER=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)"/\1/')
-          cp app/build/outputs/apk/debug/app-debug.apk "JiangxiaHub-${VER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "JiangxiaHub-${VER}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
