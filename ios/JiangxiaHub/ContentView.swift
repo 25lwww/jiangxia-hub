@@ -1,6 +1,36 @@
 import SwiftUI
 import UIKit
 
+private func applyHubBarAppearance(_ palette: HubPalette) {
+    let nav = UINavigationBar.appearance()
+    let navAppearance = UINavigationBarAppearance()
+    navAppearance.configureWithOpaqueBackground()
+    navAppearance.backgroundColor = UIColor(palette.bg)
+    navAppearance.titleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
+    navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
+    nav.standardAppearance = navAppearance
+    nav.scrollEdgeAppearance = navAppearance
+    nav.compactAppearance = navAppearance
+    nav.tintColor = UIColor(palette.accent)
+    nav.isTranslucent = false
+
+    let tab = UITabBar.appearance()
+    let tabAppearance = UITabBarAppearance()
+    tabAppearance.configureWithOpaqueBackground()
+    tabAppearance.backgroundColor = UIColor(palette.surface)
+    for item in [tabAppearance.stackedLayoutAppearance,
+                 tabAppearance.inlineLayoutAppearance,
+                 tabAppearance.compactInlineLayoutAppearance] {
+        item.normal.iconColor = UIColor(palette.secondary)
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor(palette.secondary)]
+        item.selected.iconColor = UIColor(palette.accent)
+        item.selected.titleTextAttributes = [.foregroundColor: UIColor(palette.accent)]
+    }
+    tab.standardAppearance = tabAppearance
+    tab.scrollEdgeAppearance = tabAppearance
+    tab.isTranslucent = false
+}
+
 struct ContentView: View {
     @EnvironmentObject var store: PlanStore
     @StateObject private var router = HubRouter()
@@ -70,6 +100,7 @@ struct ContentView: View {
                 .environmentObject(router)
         }
         .onAppear {
+            applyHubBarAppearance(palette)
             ReminderCenter.shared.authorizationStatus { status in
                 if status == .notDetermined {
                     ReminderCenter.shared.requestAuthorization { _ in
@@ -79,6 +110,12 @@ struct ContentView: View {
                     ReminderCenter.shared.reschedule(plan: store.plan)
                 }
             }
+        }
+        .onChange(of: scheme) { _ in
+            applyHubBarAppearance(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
+        }
+        .onChange(of: store.plan.theme) { _ in
+            applyHubBarAppearance(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
         }
     }
 }
