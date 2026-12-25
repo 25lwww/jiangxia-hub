@@ -23,6 +23,26 @@ func serviceSymbol(_ name: String) -> String {
     }
 }
 
+private func lifeTone(_ name: String) -> Color {
+    switch name {
+    case "趣智校园": return Color(hex: 0x3B82F6)
+    case "乐校通": return Color(hex: 0x14B8A6)
+    case "快递取件": return Color(hex: 0xF59E0B)
+    case "志愿汇": return Color(hex: 0xEC4899)
+    case "成绩查询": return Color(hex: 0x8B5CF6)
+    case "考试安排": return Color(hex: 0x0EA5E9)
+    case "查看学分": return Color(hex: 0x22C55E)
+    case "宿舍电量查询": return Color(hex: 0xE07A2D)
+    case "教务系统": return Color(hex: 0x6366F1)
+    case "网上办事大厅": return Color(hex: 0x3B82F6)
+    case "学生缴费": return Color(hex: 0x14B8A6)
+    case "必备指南": return Color(hex: 0xF59E0B)
+    case "智子校园": return Color(hex: 0x8B5CF6)
+    case "学校官网": return Color(hex: 0x0EA5E9)
+    default: return Color(hex: 0x5577D8)
+    }
+}
+
 struct LifeTile: View {
     let name: String
     let subtitle: String
@@ -34,7 +54,7 @@ struct LifeTile: View {
         HStack(spacing: 9) {
             Image(systemName: serviceSymbol(name))
                 .font(.system(size: 19))
-                .foregroundColor(palette.accent)
+                .foregroundColor(lifeTone(name))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
@@ -52,6 +72,7 @@ struct LifeTile: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 20).fill(lifeTone(name).opacity(0.10)))
         .cornerRadius(20)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)

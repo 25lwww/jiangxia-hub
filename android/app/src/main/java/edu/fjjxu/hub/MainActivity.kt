@@ -53,6 +53,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.app.ActivityCompat
@@ -741,6 +743,14 @@ class MainActivity:HapticActivity(){
  )
 }
 
+private fun lifeTone(name:String):Color=when(name){
+ "趣智校园"->Color(0xFF3B82F6);"乐校通"->Color(0xFF14B8A6);"快递取件"->Color(0xFFF59E0B)
+ "志愿汇"->Color(0xFFEC4899);"成绩查询"->Color(0xFF8B5CF6);"考试安排"->Color(0xFF0EA5E9)
+ "查看学分"->Color(0xFF22C55E);"宿舍电量查询"->Color(0xFFE07A2D);"教务系统"->Color(0xFF6366F1)
+ "网上办事大厅"->Color(0xFF3B82F6);"学生缴费"->Color(0xFF14B8A6);"必备指南"->Color(0xFFF59E0B)
+ "智子校园"->Color(0xFF8B5CF6);"学校官网"->Color(0xFF0EA5E9);else->accent
+}
+
 @Composable private fun LifePage(fg:Color,secondary:Color,surface:Color,padding:PaddingValues,onOpen:(String)->Unit){
  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)){
   Spacer(Modifier.height(18.dp));Text("校园生活",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg);Spacer(Modifier.height(14.dp))
@@ -763,7 +773,9 @@ class MainActivity:HapticActivity(){
   items.chunked(2).forEach{row->
    Row(Modifier.fillMaxWidth().padding(bottom=9.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
     row.forEach{(name,sub)->
-     LifeTile(name,sub,fg,secondary,surface,Modifier.weight(1f),onLongClick=if(name=="乐校通"){{onOpen("乐校通设置")}} else null){onOpen(if(name=="快递取件")"快递取件" else name)}
+     val tone=lifeTone(name)
+     val card=lerp(surface,tone,if(fg.luminance()>0.5f)0.16f else 0.10f)
+     LifeTile(name,sub,fg,secondary,card,tone,Modifier.weight(1f),onLongClick=if(name=="乐校通"){{onOpen("乐校通设置")}} else null){onOpen(if(name=="快递取件")"快递取件" else name)}
     }
     if(row.size==1)Spacer(Modifier.weight(1f))
    }
@@ -771,11 +783,11 @@ class MainActivity:HapticActivity(){
  }
 }
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable private fun LifeTile(name:String,sub:String,fg:Color,secondary:Color,surface:Color,modifier:Modifier=Modifier,onLongClick:(()->Unit)?=null,onClick:()->Unit){
+@Composable private fun LifeTile(name:String,sub:String,fg:Color,secondary:Color,surface:Color,tone:Color,modifier:Modifier=Modifier,onLongClick:(()->Unit)?=null,onClick:()->Unit){
  val shape=RoundedCornerShape(20.dp)
- Surface(modifier=modifier.clip(shape).combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,color=surface,tonalElevation=1.dp){
+ Surface(modifier=modifier.clip(shape).combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,color=surface,tonalElevation=0.dp){
   Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-   HubIcon(serviceIcon(name),Modifier.size(22.dp),accent);Spacer(Modifier.width(9.dp))
+   HubIcon(serviceIcon(name),Modifier.size(22.dp),tone);Spacer(Modifier.width(9.dp))
    Column(Modifier.weight(1f)){Text(name,fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1);AutoSizeSubtitle(sub,secondary)}
   }
  }
