@@ -9,6 +9,9 @@ enum HubSheet: Identifiable {
     case jwxtTool(String)
     case jwxtGrades
     case jwxtExams
+    case zhiyuanhui
+    case credit
+    case dormPower
     case lexSettings
 
     var id: String {
@@ -20,6 +23,9 @@ enum HubSheet: Identifiable {
         case .jwxtTool(let t): return "jwxtTool-\(t)"
         case .jwxtGrades: return "jwxtGrades"
         case .jwxtExams: return "jwxtExams"
+        case .zhiyuanhui: return "zhiyuanhui"
+        case .credit: return "credit"
+        case .dormPower: return "dormPower"
         case .lexSettings: return "lexSettings"
         }
     }
@@ -39,6 +45,9 @@ struct HubSheetView: View {
         case .jwxtTool(let title): JwxtToolView(title: title)
         case .jwxtGrades: JwxtDataView(mode: .grades)
         case .jwxtExams: JwxtDataView(mode: .exams)
+        case .zhiyuanhui: ZhiyuanhuiView()
+        case .credit: CreditView()
+        case .dormPower: DormPowerView()
         case .lexSettings: LexiaotongSettingsView()
         }
     }
@@ -88,11 +97,16 @@ final class HubRouter: ObservableObject {
         case "趣智校园": sheet = .qizhi
         case "快递取件", "快递取件码": sheet = .express
         case "必备指南": sheet = .guides
-        case "教务系统": sheet = .jwxtTool("教务系统")
-        case "网上办事大厅": sheet = .jwxtTool("网上办事大厅")
+        case "教务系统": sheet = .jwxtLogin
+        case "网上办事大厅":
+            if let url = URL(string: "https://ehall.fjjxu.edu.cn/new/index.html") { UIApplication.shared.open(url) }
         case "学校官网": sheet = .jwxtTool("学校官网")
         case "成绩查询": sheet = .jwxtGrades
         case "考试安排": sheet = .jwxtExams
+        case "志愿汇": sheet = .zhiyuanhui
+        case "查看学分": sheet = .credit
+        case "宿舍电量查询": sheet = .dormPower
+        case "智子校园": showToast(LifeLinks.openInWechatWeb(LifeLinks.ZHIZI))
         case "乐校通": showToast(LifeLinks.jumpLexiaotong())
         case "乐校通设置": sheet = .lexSettings
         case "宿舍购电":

@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -218,7 +219,11 @@ class MainActivity:HapticActivity(){
   when(name){
    "趣智校园","快递取件"->{subOrigin=if(section=="生活")"生活" else "首页";section=name}
    "生活","我的","课表"->{if(name=="课表"){date=LocalDate.now();runCatching{resetWidgetsToToday(activity)}};section=name}
-   "教务系统","网上办事大厅"->openJwxtTool(activity,name)
+   "查看学分"->openCredit(activity)
+   "教务系统"->openJwxt(activity)
+   "宿舍电量查询"->openDormPower(activity)
+   "网上办事大厅"->{val ok=LifeLinks.openUri(activity,"https://ehall.fjjxu.edu.cn/new/index.html");if(!ok)Toast.makeText(activity,"无法打开系统浏览器",Toast.LENGTH_SHORT).show()}
+   "智子校园"->Toast.makeText(activity,LifeLinks.openInWechatWeb(activity,LifeLinks.ZHIZI),Toast.LENGTH_LONG).show()
    "成绩查询"->openJwxtData(activity,"grades")
    "考试安排"->openJwxtData(activity,"exams")
    "宿舍购电"->{val ok=LifeLinks.openWechat(activity);Toast.makeText(activity,if(ok)"购电入口：公众号->福建江夏学院->服务->智慧服务大厅->宿舍购电" else "未检测到微信，请先安装微信",Toast.LENGTH_LONG).show()}
@@ -227,6 +232,7 @@ class MainActivity:HapticActivity(){
    "乐校通设置"->showLexSettings=true
    "学校官网"->openJwxtTool(activity,"学校官网")
    "第二课堂"->Toast.makeText(activity,LifeLinks.openInWechatWeb(activity,LifeLinks.DEKT),Toast.LENGTH_LONG).show()
+   "志愿汇"->activity.startActivity(Intent(activity,ZhiyuanhuiActivity::class.java))
    "学生缴费"->Toast.makeText(activity,LifeLinks.openInWechatWeb(activity,LifeLinks.PAYMENT),Toast.LENGTH_LONG).show()
    "必备指南"->openGuides(activity)
    "快递取件码"->{subOrigin=if(section=="生活")"生活" else "首页";section="快递取件"}
@@ -685,7 +691,7 @@ class MainActivity:HapticActivity(){
 }
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun ShortcutEditor(current:List<String>,close:()->Unit,save:(List<String>)->Unit){
- val allChoices=listOf("趣智校园","快递取件","乐校通","宿舍购电","故障报修","教务系统","网上办事大厅","第二课堂","必备指南","学生缴费","学校官网")
+ val allChoices=listOf("趣智校园","快递取件","乐校通","成绩查询","考试安排","查看学分","教务系统","宿舍电量查询","网上办事大厅","志愿汇","智子校园","必备指南","学生缴费","学校官网")
  var selected by remember{mutableStateOf(current.toSet())}
  var items by remember{mutableStateOf((current.filter{it in allChoices}+allChoices.filter{it !in current}).distinct())}
  var dragging by remember{mutableStateOf<String?>(null)}
@@ -742,14 +748,16 @@ class MainActivity:HapticActivity(){
    "趣智校园" to "公寓洗澡/1~15号楼",
    "乐校通" to "智能水控/16~27号楼",
    "快递取件" to "取件 / 身份码",
-   "宿舍购电" to "智慧后勤服务大厅",
+   "志愿汇" to "活动 · 签到 · 工时",
    "成绩查询" to "教务成绩",
    "考试安排" to "教务考试",
-   "网上办事大厅" to "选课 · 办事大厅",
-   "必备指南" to "地图 / 校历",
-   "第二课堂" to "二课 / 综测",
-   "故障报修" to "智慧后勤服务大厅",
+   "查看学分" to "公选课 / 模块学分",
+   "宿舍电量查询" to "完美校园 / 低电预警",
+   "教务系统" to "选课/查询/教评",
+   "网上办事大厅" to "图书检索/校园卡",
    "学生缴费" to "本科生缴费入口",
+   "必备指南" to "地图 / 校历",
+   "智子校园" to "二课/购电/充电桩",
    "学校官网" to "福建江夏学院"
   )
   items.chunked(2).forEach{row->
@@ -768,10 +776,25 @@ class MainActivity:HapticActivity(){
  Surface(modifier=modifier.clip(shape).combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,color=surface,tonalElevation=1.dp){
   Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){
    HubIcon(serviceIcon(name),Modifier.size(22.dp),accent);Spacer(Modifier.width(9.dp))
-   Column{Text(name,fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1);Text(sub,fontSize=11.sp,color=secondary,maxLines=1)}
+   Column(Modifier.weight(1f)){Text(name,fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1);AutoSizeSubtitle(sub,secondary)}
   }
  }
 }
+@Composable private fun AutoSizeSubtitle(text:String,color:Color){
+ val measurer=rememberTextMeasurer()
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+  val maxWidth=constraints.maxWidth
+  var size=11f
+  fun measure():Int=measurer.measure(text,style=TextStyle(fontSize=size.sp,color=color),maxLines=1,softWrap=false).size.width
+  var w=measure()
+  while(w>maxWidth&&size>4f){
+   size-=0.5f
+   w=measure()
+  }
+  Text(text,fontSize=size.sp,color=color,maxLines=1,softWrap=false)
+ }
+}
+
 @Composable private fun MyPage(activity:Activity,plan:Plan,fg:Color,secondary:Color,surface:Color,padding:PaddingValues,update:(Plan)->Unit,onUpdateFound:(UpdateInfo)->Unit,tick:Int,onUndo:(String,Plan)->Unit){
  var showDebugSched by remember{mutableStateOf(false)}
  var showCourseTest by remember{mutableStateOf(false)}
@@ -978,7 +1001,7 @@ class MainActivity:HapticActivity(){
 @Composable private fun SettingSwitch(label:String,checked:Boolean,fg:Color,onChange:(Boolean)->Unit){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f),fontSize=13.sp,color=fg);Switch(checked,onChange)}}
 
 internal fun serviceIcon(service:String)=when(service){
- "趣智校园"->"life_qz";"快递取件","快递取件码"->"life_express";"乐校通"->"life_lxt";"图书馆"->"book";"宿舍购电"->"life_power";"故障报修"->"life_repair";"宿舍电费"->"life_power";"校园网"->"wifi";"校园卡"->"card";"教务系统"->"life_jwxt";"网上办事大厅"->"life_hall";"学校官网"->"life_web";"第二课堂"->"life_second";"学生缴费"->"life_pay";"必备指南"->"life_guide";"成绩查询"->"chart";"考试安排"->"exam";"空教室"->"room";else->"tools"
+ "趣智校园"->"life_qz";"快递取件","快递取件码"->"life_express";"乐校通"->"life_lxt";"图书馆"->"book";"宿舍购电"->"life_power";"故障报修"->"life_repair";"宿舍电费"->"life_power";"校园网"->"wifi";"校园卡"->"card";"教务系统"->"life_jwxt";"网上办事大厅"->"life_hall";"学校官网"->"life_web";"第二课堂"->"life_second";"志愿汇"->"life_volunteer";"查看学分"->"life_credit";"宿舍电量查询"->"life_power";"智子校园"->"life_zhizi";"学生缴费"->"life_pay";"必备指南"->"life_guide";"成绩查询"->"chart";"考试安排"->"exam";"空教室"->"room";else->"tools"
 }
 
 @Composable internal fun HubIcon(name:String,modifier:Modifier,color:Color){
@@ -1010,6 +1033,9 @@ internal fun serviceIcon(service:String)=when(service){
     "life_jwxt"->{path(3f,9f,12f,4f,21f,9f,12f,14f,3f,9f);path(8f,11.5f,8f,16f,16f,16f,16f,11.5f);line(21f,9f,21f,14f)}
     "life_hall"->{path(3f,9f,12f,4f,21f,9f);line(4f,9f,20f,9f);line(6f,10f,6f,18f);line(10f,10f,10f,18f);line(14f,10f,14f,18f);line(18f,10f,18f,18f);line(4f,19f,20f,19f)}
     "life_second"->{circle(12f,8f,4f);path(9f,11.5f,8f,20f,12f,17f,16f,20f,15f,11.5f)}
+    "life_volunteer"->{val p=Path().apply{moveTo(12f,20f);cubicTo(3f,14f,4f,6f,8f,6f);cubicTo(10f,6f,12f,8f,12f,9f);cubicTo(12f,8f,14f,6f,16f,6f);cubicTo(20f,6f,21f,14f,12f,20f)};drawPath(p,color,style=st);path(8f,12f,11f,12f,12f,11f);line(15f,10f,15f,13f)}
+    "life_zhizi"->{drawRoundRect(color,Offset(3.5f,3.5f),Size(17f,17f),CornerRadius(5f),style=st);path(8f,16f,10f,9f,13f,12f,16f,7f);circle(16f,7f,1.2f,true);line(8f,17f,16f,17f)}
+    "life_credit"->{circle(12f,9f,5f);path(8f,14f,8f,21f,12f,18f,16f,21f,16f,14f);path(10f,8f,12f,11f,15f,7f)}
     "life_guide"->{path(3f,6f,9f,4f,15f,6f,21f,4f,21f,18f,15f,20f,9f,18f,3f,20f,3f,6f);line(9f,4f,9f,18f);line(15f,6f,15f,20f)}
     "life_repair"->{circle(7.5f,6.5f,2.5f);line(9.3f,8.3f,20f,19f);line(14f,4f,18f,8f)}
     "life_pay"->{drawRoundRect(color,Offset(3f,6f),Size(18f,12f),CornerRadius(2f),style=st);line(3f,10f,21f,10f);line(10.5f,12.5f,12f,15f);line(13.5f,12.5f,12f,15f);line(12f,15f,12f,17.5f);line(9.5f,16f,14.5f,16f)}

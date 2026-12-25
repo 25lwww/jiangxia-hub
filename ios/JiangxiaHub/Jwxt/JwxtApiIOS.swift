@@ -12,6 +12,29 @@ enum JwxtApiIOS {
         let score: String
         let gpa: String
         let time: String
+        var submitter: String = ""
+        var percentage: String = ""
+        var classId: String = ""
+        var xfjd: String = ""
+        var courseGroup: String = ""
+        var courseCode: String = ""
+        var courseNature: String = ""
+    }
+    struct SelectedCourse: Identifiable {
+        let id = UUID()
+        let title: String
+        let teacher: String
+        let className: String
+        let classId: String
+    }
+    struct CreditCourse: Identifiable {
+        let id = UUID()
+        let title: String
+        let code: String
+        let group: String
+        let credit: String
+        let nature: String
+        let term: String
     }
     struct Exam: Identifiable {
         let id = UUID()
@@ -61,7 +84,10 @@ enum JwxtApiIOS {
 
     private static func isLoginPage(_ finalURL: String, _ body: String) -> Bool {
         finalURL.contains("login_slogin") || finalURL.contains("authserver.fjjxu.edu.cn") ||
-            body.contains("id=\"yhm\"") || body.contains("id=\"casLoginForm\"")
+            body.contains("id=\"yhm\"") || body.contains("id=\"casLoginForm\"") || body.contains("用户登录")
+    }
+    private static func isJwxtHome(_ url: String) -> Bool {
+        url.contains("jwxt.fjjxu.edu.cn") && !url.contains("login_slogin") && !url.contains("authserver.fjjxu.edu.cn")
     }
 
     private static func formEncode(_ s: String) -> String {
@@ -93,8 +119,13 @@ enum JwxtApiIOS {
             }
             let finalURL = response?.url?.absoluteString ?? url.absoluteString
             let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            if isLoginPage(finalURL, body) {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 901 || status == 401 || status == 403 || isLoginPage(finalURL, body) {
                 DispatchQueue.main.async { completion(.failure(.expired)) }
+                return
+            }
+            if status < 200 || status >= 300 {
+                DispatchQueue.main.async { completion(.failure(.message("HTTP \(status)"))) }
                 return
             }
             guard let data = data,
@@ -167,8 +198,8 @@ enum JwxtApiIOS {
         retryAfterLogin(run, completion: completion)
     }
 
-    static func fetchGrades(term: Term, completion: @escaping (Result<[Grade], ApiError>) -> Void) {
-        let (xnm, xqm) = termParams(term)
+    static func fetchGrades(term: Term, allTerms: Bool = false, completion: @escaping (Result<[Grade], ApiError>) -> Void) {
+        let (xnm, xqm) = allTerms ? ("", "") : termParams(term)
         let run: (@escaping (Result<[Grade], ApiError>) -> Void) -> Void = { done in
             let form = [("xnm", xnm), ("xqm", xqm), ("_search", "false"),
                         ("nd", String(Int(Date().timeIntervalSince1970 * 1000))),
@@ -186,7 +217,72 @@ enum JwxtApiIOS {
                                      credit: clean(String(describing: o["xf"] ?? "")),
                                      score: clean(String(describing: o["cj"] ?? "")),
                                      gpa: clean(String(describing: o["jd"] ?? "")),
-                                     time: clean(String(describing: o["tjsj"] ?? "")))
+                                     time: clean(String(describing: o["tjsj"] ?? "")),
+                                     submitter: clean(String(describing: o["tjrxm"] ?? "")),
+                                     percentage: clean(String(describing: o["bfzcj"] ?? "")),
+                                     classId: clean(String(describing: o["jxb_id"] ?? "")),
+                                     xfjd: clean(String(describing: o["xfjd"] ?? "")),
+                                     courseGroup: clean(String(describing: o["kcgsmc"] ?? "")),
+                                     courseCode: clean(String(describing: o["kch"] ?? "")),
+                                     courseNature: clean(String(describing: o["kcxzmc"] ?? "")))
+                    }
+                    done(.success(out))
+                }
+            }
+        }
+        retryAfterLogin(run, completion: completion)
+    }
+
+    static func fetchSelectedCourses(term: Term, completion: @escaping (Result<[SelectedCourse], ApiError>) -> Void) {
+        let (xnm, xqm) = termParams(term)
+        let run: (@escaping (Result<[SelectedCourse], ApiError>) -> Void) -> Void = { done in
+            let form = [("xnm", xnm), ("xqm", xqm), ("_search", "false"),
+                        ("nd", String(Int(Date().timeIntervalSince1970 * 1000))),
+                        ("queryModel.showCount", "5000"), ("queryModel.currentPage", "1"),
+                        ("queryModel.sortName", ""), ("queryModel.sortOrder", "asc"), ("time", "1")]
+            postJSON(url: URL(string: jwxtRoot + "xsxxxggl/xsxxwh_cxXsxkxx.html?gnmkdm=N100801")!, form: form) { result in
+                switch result {
+                case .failure(let e): done(.failure(e))
+                case .success(let json):
+                    let arr = json["items"] as? [[String: Any]] ?? []
+                    let out = arr.compactMap { o -> SelectedCourse? in
+                        let title = clean(String(describing: o["kcmc"] ?? ""))
+                        if title.isEmpty { return nil }
+                        return SelectedCourse(title: title, teacher: clean(String(describing: o["jsxm"] ?? "")),
+                                              className: clean(String(describing: o["jxbmc"] ?? "")),
+                                              classId: clean(String(describing: o["jxb_id"] ?? "")))
+                    }
+                    done(.success(out))
+                }
+            }
+        }
+        retryAfterLogin(run, completion: completion)
+    }
+
+    static func fetchCreditCourses(completion: @escaping (Result<[CreditCourse], ApiError>) -> Void) {
+        let run: (@escaping (Result<[CreditCourse], ApiError>) -> Void) -> Void = { done in
+            let form = [("xnm", ""), ("xqm", ""), ("xb_id", ""), ("kkxy_id", ""), ("kclbdm", ""), ("kcxzmc", "任选课"),
+                        ("kch", ""), ("kklxdm", ""), ("kkzt", ""), ("jxbmc", ""), ("jsxx", ""), ("kcgsdm", ""),
+                        ("xdbj", ""), ("fxbj", ""), ("cxbj", ""), ("zxbj", ""), ("fxlx", ""), ("kcfl_cx", ""),
+                        ("sfzbh_kcflsj", ""), ("cxlx", ""), ("zyfx_id", ""), ("xklc", ""), ("xkly", ""),
+                        ("_search", "false"), ("nd", String(Int(Date().timeIntervalSince1970 * 1000))),
+                        ("queryModel.showCount", "5000"), ("queryModel.currentPage", "1"),
+                        ("queryModel.sortName", ""), ("queryModel.sortOrder", "asc"), ("time", "0")]
+            postJSON(url: URL(string: jwxtRoot + "xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010")!, form: form) { result in
+                switch result {
+                case .failure(let e): done(.failure(e))
+                case .success(let json):
+                    let arr = json["items"] as? [[String: Any]] ?? []
+                    let out = arr.compactMap { o -> CreditCourse? in
+                        let title = clean(String(describing: o["kcmc"] ?? ""))
+                        if title.isEmpty { return nil }
+                        let nature = clean(String(describing: o["kcxzmc"] ?? ""))
+                        if !nature.isEmpty && !nature.contains("任选") && !nature.contains("公选") { return nil }
+                        let group = clean(String(describing: o["kcgsmc"] ?? "")).isEmpty
+                            ? clean(String(describing: o["kcgsdm"] ?? "")) : clean(String(describing: o["kcgsmc"] ?? ""))
+                        return CreditCourse(title: title, code: clean(String(describing: o["kch"] ?? "")),
+                                            group: group, credit: clean(String(describing: o["xf"] ?? "")),
+                                            nature: nature, term: clean(String(describing: o["xqmc"] ?? "")))
                     }
                     done(.success(out))
                 }
@@ -281,7 +377,7 @@ enum JwxtApiIOS {
                 DispatchQueue.main.async { completion(false) }; return
             }
             let finalURL = response?.url?.absoluteString ?? ""
-            if finalURL.contains("jwxt.fjjxu.edu.cn/jwglxt/") && !finalURL.contains("login_slogin") {
+            if isJwxtHome(finalURL) {
                 JwxtSessionIOS.captureFromHTTPAndSave()
                 JwxtSessionIOS.syncToWebKit { DispatchQueue.main.async { completion(true) } }
                 return
@@ -329,8 +425,7 @@ enum JwxtApiIOS {
                 post.httpBody = body
                 URLSession.shared.dataTask(with: post) { _, resp, err in
                     let final = resp?.url?.absoluteString ?? ""
-                    let ok = err == nil && final.contains("jwxt.fjjxu.edu.cn/jwglxt/") &&
-                        !final.contains("login_slogin") && !final.contains("authserver.fjjxu.edu.cn")
+                    let ok = err == nil && isJwxtHome(final)
                     if ok {
                         JwxtSessionIOS.captureFromHTTPAndSave()
                         JwxtSessionIOS.syncToWebKit { DispatchQueue.main.async { completion(true) } }

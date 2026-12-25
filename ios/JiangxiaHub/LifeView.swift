@@ -15,6 +15,10 @@ func serviceSymbol(_ name: String) -> String {
     case "必备指南": return "map.fill"
     case "成绩查询": return "chart.bar.fill"
     case "考试安排": return "calendar.badge.clock"
+    case "志愿汇": return "hands.sparkles.fill"
+    case "查看学分": return "checkmark.seal.fill"
+    case "宿舍电量查询": return "bolt.fill"
+    case "智子校园": return "square.grid.2x2.fill"
     default: return "square.grid.2x2.fill"
     }
 }
@@ -41,6 +45,7 @@ struct LifeTile: View {
                     .font(.system(size: 11))
                     .foregroundColor(palette.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
             Spacer(minLength: 0)
         }
@@ -63,14 +68,16 @@ struct LifeView: View {
         ("趣智校园", "公寓洗澡/1~15号楼"),
         ("乐校通", "智能水控/16~27号楼"),
         ("快递取件", "取件 / 身份码"),
-        ("宿舍购电", "智慧后勤服务大厅"),
+        ("志愿汇", "活动 · 签到 · 工时"),
         ("成绩查询", "教务成绩"),
         ("考试安排", "教务考试"),
-        ("网上办事大厅", "选课 · 办事大厅"),
-        ("必备指南", "地图 / 校历"),
-        ("第二课堂", "二课 / 综测"),
-        ("故障报修", "智慧后勤服务大厅"),
+        ("查看学分", "公选课 / 模块学分"),
+        ("宿舍电量查询", "完美校园 / 低电预警"),
+        ("教务系统", "选课/查询/教评"),
+        ("网上办事大厅", "图书检索/校园卡"),
         ("学生缴费", "本科生缴费入口"),
+        ("必备指南", "地图 / 校历"),
+        ("智子校园", "二课/购电/充电桩"),
         ("学校官网", "福建江夏学院")
     ]
 

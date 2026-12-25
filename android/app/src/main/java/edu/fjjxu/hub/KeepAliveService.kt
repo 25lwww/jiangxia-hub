@@ -48,6 +48,12 @@ class KeepAliveService:Service(){
 
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   if(intent?.action==ACTION_STOP){stopSelf();return START_NOT_STICKY}
+  if(intent?.action==ACTION_DISMISS_LIVE){
+   val key=intent.getStringExtra(EXTRA_LIVE_KEY).orEmpty()
+   if(key.isNotBlank())getSharedPreferences(PREF,0).edit().putString(KEY_DISMISSED_LIVE,key).apply()
+   updateNotification(this)
+   return START_STICKY
+  }
   return START_STICKY
  }
 
@@ -85,42 +91,51 @@ class KeepAliveService:Service(){
   const val ACTION_STOP="edu.fjjxu.hub.KEEPALIVE_STOP"
   const val PREF="hub_keepalive"
   const val KEY_ENABLED="enabled"
+  const val ACTION_DISMISS_LIVE="edu.fjjxu.hub.KEEPALIVE_DISMISS_LIVE"
+  const val EXTRA_LIVE_KEY="live_key"
+  const val KEY_DISMISSED_LIVE="dismissed_live_key"
   @Volatile var running=false
   @Volatile private var instance:KeepAliveService?=null
   @Volatile private var lastText:String=""
 
-  /** 常驻通知正文：课前提醒窗口内显示“距离某课上课还有X分钟，上课地点在…”，否则显示剩余课程数。 */
-  private fun keepAliveText(c:Context):String{
-   val plan=runCatching{PlanStore.load(c)}.getOrElse{return "今天没有课，时间由你把握"}
+  private data class LiveInfo(
+   val lesson:Lesson,val startMs:Long,val endMs:Long,val beginMs:Long,
+   val startText:String,val endText:String,val durationMin:Long,val remain:Long,val key:String
+  )
+
+  private fun dismissedKey(c:Context):String=
+   c.getSharedPreferences(PREF,0).getString(KEY_DISMISSED_LIVE,"").orEmpty()
+
+  private fun liveInfo(plan:Plan,nowMs:Long):LiveInfo?{
+   if(!(plan.enabled&&plan.start&&plan.minutes>0))return null
+   val today=java.time.LocalDate.now()
+   return plan.on(today).mapNotNull{l->
+    val raw=times.getOrElse(l.first-1){times.last()}
+    val st=if(l.customStart.isNotBlank())l.customStart else raw.substringBefore('-')
+    val et=if(l.customEnd.isNotBlank())l.customEnd else raw.substringAfter('-')
+    val start=runCatching{java.time.LocalTime.parse(st)}.getOrNull()?:return@mapNotNull null
+    val end=runCatching{java.time.LocalTime.parse(et)}.getOrNull()?:return@mapNotNull null
+    val startMs=today.atTime(start).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMs=today.atTime(end).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val beginMs=startMs-plan.minutes*60_000L
+    if(nowMs>=beginMs&&nowMs<startMs&&endMs>startMs){
+     val remain=((startMs-nowMs+59_999L)/60_000L).coerceAtLeast(1L)
+     LiveInfo(l,startMs,endMs,beginMs,st,et,((endMs-startMs+59_999L)/60_000L).coerceAtLeast(1L),remain,"${l.id}|$startMs")
+    }else null
+   }.minByOrNull{it.startMs}
+  }
+
+  private fun defaultText(plan:Plan):String{
    val today=java.time.LocalDate.now()
    val lessons=runCatching{plan.on(today)}.getOrDefault(emptyList())
-   val nowMs=System.currentTimeMillis()
-   if(plan.enabled&&plan.start&&plan.minutes>0){
-    val active=lessons.mapNotNull{l->
-     val start=runCatching{
-      val raw=if(l.customStart.isNotBlank())l.customStart else times.getOrElse(l.first-1){times.last()}.substringBefore('-')
-      java.time.LocalTime.parse(raw)
-     }.getOrNull()?:return@mapNotNull null
-     val startMs=today.atTime(start).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-     val beginMs=startMs-plan.minutes*60_000L
-     if(nowMs>=beginMs&&nowMs<startMs)Triple(l,startMs,beginMs)else null
-    }.minByOrNull{it.second}
-    if(active!=null){
-     val l=active.first
-     val remain=((active.second-nowMs+59_999L)/60_000L).coerceAtLeast(1L)
-     return "距离${l.name}上课还有${remain}分钟，上课地点在${l.room.ifBlank{"待定"}}"
-    }
-   }
    val now=java.time.LocalTime.now()
-   // 按每节课的「结束时间」判断：最后一节课进行中仍算剩余（还剩 1 节课），
-   // 直到下课时间过了才显示“课都上完了”。
    return when{
     lessons.isEmpty()->"今天没有课，时间由你把握"
     else->{
-     val remaining=lessons.count{ l->
+     val remaining=lessons.count{l->
       runCatching{
        val raw=times.getOrElse(l.last-1){times.last()}
-       java.time.LocalTime.parse(raw.substringAfter('-')).isAfter(now)
+       java.time.LocalTime.parse(if(l.customEnd.isNotBlank())l.customEnd else raw.substringAfter('-')).isAfter(now)
       }.getOrDefault(false)
      }
      when{ remaining<=0->"课都上完了，好好休息一下吧"; else->"还剩 $remaining 节课" }
@@ -128,26 +143,86 @@ class KeepAliveService:Service(){
    }
   }
 
+  private fun countdownText(live:LiveInfo):String=
+   "距离${live.lesson.name}上课还有${live.remain}分钟，上课地点在${live.lesson.room.ifBlank{"待定"}}"
+
+  private fun keepAliveText(c:Context):String{
+   val plan=runCatching{PlanStore.load(c)}.getOrElse{return "今天没有课，时间由你把握"}
+   val live=liveInfo(plan,System.currentTimeMillis())
+   return if(live!=null&&dismissedKey(c)!=live.key)countdownText(live)else defaultText(plan)
+  }
+
+  /** 只有课表/倒计时/流体云授权状态变化时才刷新通知，避免每秒 notify。 */
+  private fun stateKey(c:Context):String{
+   val plan=runCatching{PlanStore.load(c)}.getOrElse{return "empty"}
+   val live=liveInfo(plan,System.currentTimeMillis())
+   val dismissed=live!=null&&dismissedKey(c)==live.key
+   val promoted=live!=null&&!dismissed&&canPostPromoted(c)
+   val text=if(live!=null&&!dismissed)countdownText(live)else defaultText(plan)
+   return "${live?.key.orEmpty()}|$dismissed|$promoted|$text"
+  }
+
   private fun syncCountdownNotification(c:Context){
-   val text=keepAliveText(c)
-   if(text!=lastText)updateNotification(c)
+   if(stateKey(c)!=lastText)updateNotification(c)
+  }
+
+  fun canPostPromoted(c:Context):Boolean{
+   if(Build.VERSION.SDK_INT<36)return false
+   return runCatching{
+    val nm=c.getSystemService(NotificationManager::class.java)
+    (nm.javaClass.getMethod("canPostPromotedNotifications").invoke(nm) as? Boolean)?:false
+   }.getOrDefault(false)
+  }
+
+  fun openPromotionSettings(c:Context):Boolean{
+   if(Build.VERSION.SDK_INT<36)return false
+   val i=Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.packageName)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+   return runCatching{c.startActivity(i);true}.getOrDefault(false)
+  }
+
+  private fun dismissPendingIntent(c:Context,key:String):PendingIntent{
+   val i=Intent(c,KeepAliveService::class.java).setAction(ACTION_DISMISS_LIVE).putExtra(EXTRA_LIVE_KEY,key)
+   return PendingIntent.getService(c,0x4A584C,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   private fun buildNotification(c:Context):Notification{
    val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-   val text=keepAliveText(c)
-   lastText=text
+   val plan=runCatching{PlanStore.load(c)}.getOrElse{Plan()}
+   val live=liveInfo(plan,System.currentTimeMillis())
+   val dismissed=live!=null&&dismissedKey(c)==live.key
+   val promoted=live!=null&&!dismissed&&canPostPromoted(c)
+   val text=if(live!=null&&!dismissed)countdownText(live)else defaultText(plan)
    val builder=NotificationCompat.Builder(c,CHANNEL_ID)
     .setSmallIcon(android.R.drawable.ic_menu_info_details)
-    .setContentTitle("江夏校园通 · 后台运行中")
-    .setContentText(text)
     .setOngoing(true)
     .setShowWhen(false)
+    .setOnlyAlertOnce(true)
     .setPriority(NotificationCompat.PRIORITY_LOW)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
     .setContentIntent(open)
-   if(text.startsWith("距离"))builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
-   return builder.build()
+   if(promoted){
+    val info=live!!
+    val l=info.lesson
+    val title="${info.startText}-${info.endText}（${info.durationMin}分钟） ${l.room.ifBlank{"地点待定"}}"
+    val big="${l.name}\n${info.remain}分钟后上课"
+    builder.setContentTitle(title)
+     .setContentText(l.name)
+     .setStyle(NotificationCompat.BigTextStyle().bigText(big))
+     .setCategory(android.app.Notification.CATEGORY_PROGRESS)
+     .addAction(android.R.drawable.ic_menu_close_clear_cancel,"关闭该提醒",dismissPendingIntent(c,info.key))
+   }else{
+    builder.setContentTitle("江夏校园通 · 后台运行中").setContentText(text)
+    if(text.startsWith("距离"))builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+   }
+   val notification=builder.build()
+   if(promoted&&live!=null){
+    notification.extras.putBoolean("android.requestPromotedOngoing",true)
+    notification.extras.putCharSequence("android.shortCriticalText","准备上课（${live.lesson.name}）${live.remain}分钟后")
+   }
+   lastText="${live?.key.orEmpty()}|$dismissed|$promoted|$text"
+   return notification
   }
 
   /** 课程数据变化/重排时刷新常驻通知里的“今天有 X 门课”。 */

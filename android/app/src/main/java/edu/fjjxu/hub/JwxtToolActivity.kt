@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -30,7 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val JWXT_MENU="https://jwxt.fjjxu.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs&_t=1797461970931&echarts=1#"
-private const val EHALL_URL="https://ehall.fjjxu.edu.cn/new/index.html"
+// 办事大厅首页会检测浏览器能力，内置 WebView 易被重定向到浏览器不支持页；加 browser=no 跳过检测。
+private const val EHALL_URL="https://ehall.fjjxu.edu.cn/new/index.html?browser=no"
 
 internal fun toolUrl(name:String)=when(name){
     "教务系统"->JWXT_MENU
@@ -142,6 +144,12 @@ class JwxtToolActivity:HapticActivity(){
                         settings.domStorageEnabled=true
                         settings.loadWithOverviewMode=true
                         settings.useWideViewPort=true
+                        if(name=="网上办事大厅"){
+                            // 页面已自带 browser=no 跳过浏览器支持检测；仍用桌面 UA/混合内容兼容其门户脚本。
+                            settings.userAgentString="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                            settings.mixedContentMode=WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            settings.databaseEnabled=true
+                        }
                         webViewClient=object:WebViewClient(){
                             override fun onPageFinished(view:WebView,pageUrl:String){
                                 title=if(pageUrl.contains("authserver"))"统一身份认证" else name

@@ -15,6 +15,9 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.spec.RSAPublicKeySpec
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -36,7 +39,13 @@ object JwxtApi {
         data object Expired:ApiResult<Nothing>()
         data class Error(val message:String):ApiResult<Nothing>()
     }
-    data class Grade(val title:String,val teacher:String,val credit:String,val score:String,val gpa:String,val time:String)
+    data class Grade(
+        val title:String,val teacher:String,val credit:String,val score:String,val gpa:String,val time:String,
+        val submitter:String="",val percentage:String="",val classId:String="",val xfjd:String="",
+        val courseGroup:String="",val courseCode:String="",val courseNature:String=""
+    )
+    data class CreditCourse(val title:String,val code:String,val group:String,val credit:String,val nature:String,val term:String)
+    data class SelectedCourse(val title:String,val teacher:String,val className:String,val classId:String)
     data class Exam(val title:String,val time:String,val location:String,val seat:String,val examName:String,val teacher:String,val note:String)
 
     /** 每个请求独立的 OkHttp CookieJar，初始值来自 JwxtSession 加密快照，请求后写回。 */
@@ -92,7 +101,11 @@ object JwxtApi {
 
     private fun isLoginPage(finalUrl:String,body:String):Boolean=
         finalUrl.contains("login_slogin",true)||finalUrl.contains("authserver.fjjxu.edu.cn",true)||
-            body.contains("id=\"yhm\"")||body.contains("id=\"casLoginForm\"")
+            body.contains("id=\"yhm\"")||body.contains("id=\"casLoginForm\"")||body.contains("用户登录")
+
+    private fun isJwxtHome(finalUrl:String):Boolean=
+        finalUrl.contains("jwxt.fjjxu.edu.cn",true)&&!finalUrl.contains("login_slogin",true)&&
+            !finalUrl.contains("authserver.fjjxu.edu.cn",true)
 
     private fun postJson(ctx:Context,url:String,form:Map<String,String>,parse:(JSONObject)->Any):ApiResult<Any>{
         val jar=jarFor(ctx);val client=client(jar)
@@ -108,9 +121,11 @@ object JwxtApi {
                 .post(fb.build()).build()
             resp=client.newCall(req).execute()
             val body=resp.body?.string().orEmpty()
-            if(!resp.isSuccessful)return ApiResult.Error("HTTP ${resp.code}")
             val finalUrl=resp.request.url.toString()
-            if(isLoginPage(finalUrl,body))return ApiResult.Expired
+            // 正方会话过期时接口会返回 HTTP 901（部分节点 401/403）或登录 HTML；必须先判定为过期，
+            // 否则 authed() 永远看不到 Expired，也就不会触发后台静默重登。
+            if(resp.code==901||resp.code==401||resp.code==403||isLoginPage(finalUrl,body))return ApiResult.Expired
+            if(!resp.isSuccessful)return ApiResult.Error("HTTP ${resp.code}")
             val json=runCatching{JSONObject(body)}.getOrNull()
                 ?:return if(body.contains("用户登录"))ApiResult.Expired else ApiResult.Error("教务接口返回格式异常")
             val data=parse(json)
@@ -126,7 +141,7 @@ object JwxtApi {
         var r=call()
         if(r is ApiResult.Expired){
             val creds=JwxtStore.loadCredentials(c)
-            if(creds!=null&&loginNative(c,creds.first,creds.second))r=call()
+            if(creds!=null&&(loginNative(c,creds.first,creds.second)||directLogin(c,creds.first,creds.second)))r=call()
         }
         return r
     }
@@ -175,9 +190,9 @@ object JwxtApi {
         }
     }
 
-    suspend fun fetchGrades(c:Context,term:Term):ApiResult<List<Grade>> = withContext(Dispatchers.IO){
+    suspend fun fetchGrades(c:Context,term:Term,allTerms:Boolean=false):ApiResult<List<Grade>> = withContext(Dispatchers.IO){
         authed(c){
-            val (xnm,xqm)=termParams(term)
+            val (xnm,xqm)=if(allTerms) "" to "" else termParams(term)
             val form=mapOf(
                 "xnm" to xnm,"xqm" to xqm,"_search" to "false","nd" to System.currentTimeMillis().toString(),
                 "queryModel.showCount" to "100","queryModel.currentPage" to "1",
@@ -192,10 +207,71 @@ object JwxtApi {
                     val title=clean(o.optString("kcmc"))
                     if(title.isBlank())continue
                     out.add(Grade(title=title,teacher=clean(o.optString("jsxm")),credit=clean(o.optString("xf")),
-                        score=clean(o.optString("cj")),gpa=clean(o.optString("jd")),time=clean(o.optString("tjsj"))))
+                        score=clean(o.optString("cj")),gpa=clean(o.optString("jd")),time=clean(o.optString("tjsj")),
+                        submitter=clean(o.optString("tjrxm")),percentage=clean(o.optString("bfzcj")),
+                        classId=clean(o.optString("jxb_id")),xfjd=clean(o.optString("xfjd")),
+                        courseGroup=clean(o.optString("kcgsmc")).ifBlank{clean(o.optString("kcgsdm"))},
+                        courseCode=clean(o.optString("kch")).ifBlank{clean(o.optString("kch_id"))},
+                        courseNature=clean(o.optString("kcxzmc"))))
                 }
                 out
             } as ApiResult<List<Grade>>
+        }
+    }
+
+    /** 选课名单查询（N255010）中的任选课课程库，用于取得“课程归属”和学分。 */
+    suspend fun fetchCreditCourses(c:Context):ApiResult<List<CreditCourse>> = withContext(Dispatchers.IO){
+        authed(c){
+            val form=mapOf(
+                "xnm" to "","xqm" to "","xb_id" to "","kkxy_id" to "","kclbdm" to "","kcxzmc" to "任选课",
+                "kch" to "","kklxdm" to "","kkzt" to "","jxbmc" to "","jsxx" to "","kcgsdm" to "",
+                "xdbj" to "","fxbj" to "","cxbj" to "","zxbj" to "","fxlx" to "","kcfl_cx" to "",
+                "sfzbh_kcflsj" to "","cxlx" to "","zyfx_id" to "","xklc" to "","xkly" to "",
+                "_search" to "false","nd" to System.currentTimeMillis().toString(),
+                "queryModel.showCount" to "5000","queryModel.currentPage" to "1",
+                "queryModel.sortName" to "","queryModel.sortOrder" to "asc","time" to "0"
+            )
+            @Suppress("UNCHECKED_CAST")
+            postJson(c,JWXT_ROOT+"xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010",form){json->
+                val items=json.optJSONArray("items")?:JSONArray()
+                val out=mutableListOf<CreditCourse>()
+                for(i in 0 until items.length()){
+                    val o=items.optJSONObject(i)?:continue
+                    val title=clean(o.optString("kcmc"))
+                    if(title.isBlank())continue
+                    val nature=clean(o.optString("kcxzmc"))
+                    if(nature.isNotBlank()&&!nature.contains("任选")&&!nature.contains("公选"))continue
+                    val group=clean(o.optString("kcgsmc")).ifBlank{clean(o.optString("kcgsdm"))}.ifBlank{clean(o.optString("kcgs"))}
+                    out.add(CreditCourse(title=title,code=clean(o.optString("kch")),group=group,
+                        credit=clean(o.optString("xf")),nature=nature,term=listOf(clean(o.optString("xnmc")),clean(o.optString("xqmc"))).filter{it.isNotBlank()}.joinToString(" ")))
+                }
+                out
+            } as ApiResult<List<CreditCourse>>
+        }
+    }
+
+    /** 已选课程（用于显示“已选课但尚未出成绩”的课程）。 */
+    suspend fun fetchSelectedCourses(c:Context,term:Term):ApiResult<List<SelectedCourse>> = withContext(Dispatchers.IO){
+        authed(c){
+            val (xnm,xqm)=termParams(term)
+            val form=mapOf(
+                "xnm" to xnm,"xqm" to xqm,"_search" to "false","nd" to System.currentTimeMillis().toString(),
+                "queryModel.showCount" to "5000","queryModel.currentPage" to "1",
+                "queryModel.sortName" to "","queryModel.sortOrder" to "asc","time" to "1"
+            )
+            @Suppress("UNCHECKED_CAST")
+            postJson(c,JWXT_ROOT+"xsxxxggl/xsxxwh_cxXsxkxx.html?gnmkdm=N100801",form){json->
+                val items=json.optJSONArray("items")?:JSONArray()
+                val out=mutableListOf<SelectedCourse>()
+                for(i in 0 until items.length()){
+                    val o=items.optJSONObject(i)?:continue
+                    val title=clean(o.optString("kcmc"))
+                    if(title.isBlank())continue
+                    out.add(SelectedCourse(title=title,teacher=clean(o.optString("jsxm")),
+                        className=clean(o.optString("jxbmc")),classId=clean(o.optString("jxb_id"))))
+                }
+                out
+            } as ApiResult<List<SelectedCourse>>
         }
     }
 
@@ -282,7 +358,7 @@ object JwxtApi {
             resp=client.newCall(pageReq).execute()
             val page=resp.body?.string().orEmpty()
             val pageUrl=resp.request.url.toString()
-            if(pageUrl.contains("jwxt.fjjxu.edu.cn/jwglxt/",true)&&!pageUrl.contains("login_slogin",true)){
+            if(isJwxtHome(pageUrl)){
                 persist(c,jar);return true
             }
             if(!page.contains("casLoginForm"))return false
@@ -312,7 +388,48 @@ object JwxtApi {
             resp=client.newCall(postReq).execute()
             val body=resp.body?.string().orEmpty()
             val finalUrl=resp.request.url.toString()
-            val ok=finalUrl.contains("jwxt.fjjxu.edu.cn/jwglxt/",true)&&!finalUrl.contains("login_slogin",true)&&!finalUrl.contains("authserver.fjjxu.edu.cn",true)
+            val ok=isJwxtHome(finalUrl)
+            if(ok)persist(c,jar)
+            return ok
+        }catch(_:Exception){
+            return false
+        }finally{runCatching{resp?.close()}}
+    }
+
+    private fun rsaEncrypt(password:String,modulusB64:String,exponentB64:String):String{
+        val mod=BigInteger(1,android.util.Base64.decode(modulusB64,android.util.Base64.DEFAULT))
+        val exp=BigInteger(1,android.util.Base64.decode(exponentB64,android.util.Base64.DEFAULT))
+        val key=KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(mod,exp))
+        val cipher=Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        cipher.init(Cipher.ENCRYPT_MODE,key)
+        return android.util.Base64.encodeToString(cipher.doFinal(password.toByteArray(Charsets.UTF_8)),android.util.Base64.NO_WRAP)
+    }
+
+    /** 兜底：直接走正方 v9 账号密码登录（CAS 需要跳转/JS 时使用）。无验证码才成功，否则交给 WebView。 */
+    private fun directLogin(c:Context,account:String,password:String):Boolean{
+        val jar=SessionJar(emptyList());val client=client(jar)
+        var resp:Response?=null
+        try{
+            val loginUrl=JWXT_ROOT+"xtgl/login_slogin.html"
+            resp=client.newCall(Request.Builder().url(loginUrl).header("User-Agent",UA).get().build()).execute()
+            val page=resp.body?.string().orEmpty()
+            if(Regex("id\\s*=\\s*[\"']?yzm",RegexOption.IGNORE_CASE).containsMatchIn(page))return false
+            val csrf=Regex("id=[\"']csrftoken[\"'][^>]*value=[\"']([^\"']+)").find(page)?.groupValues?.getOrNull(1).orEmpty()
+            if(csrf.isBlank())return false
+            resp.close()
+            resp=client.newCall(Request.Builder().url(JWXT_ROOT+"xtgl/login_getPublicKey.html").header("User-Agent",UA)
+                .header("Referer",loginUrl).get().build()).execute()
+            val keyResp=resp.body?.string().orEmpty()
+            val keyJson=runCatching{JSONObject(keyResp)}.getOrNull()?:return false
+            val modulus=keyJson.optString("modulus");val exponent=keyJson.optString("exponent")
+            if(modulus.isBlank()||exponent.isBlank())return false
+            resp.close()
+            val fb=FormBody.Builder().add("csrftoken",csrf).add("yhm",account).add("mm",rsaEncrypt(password,modulus,exponent)).build()
+            resp=client.newCall(Request.Builder().url(loginUrl).header("User-Agent",UA).header("Referer",loginUrl)
+                .header("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8").post(fb).build()).execute()
+            val body=resp.body?.string().orEmpty();val finalUrl=resp.request.url.toString()
+            val ok=resp.isSuccessful&&!body.contains("login_slogin",true)&&!body.contains("id=\"yhm\"")&&
+                !body.contains("验证码")&&isJwxtHome(finalUrl)
             if(ok)persist(c,jar)
             return ok
         }catch(_:Exception){

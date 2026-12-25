@@ -209,6 +209,29 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
             }
         }
 
+        // 流体云实时活动单独一张卡片（Android 16 / ColorOS 16）
+        Surface(shape = RoundedCornerShape(21.dp), color = surface) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val supportsLive = Build.VERSION.SDK_INT >= 36
+                val liveOk = supportsLive && KeepAliveService.canPostPromoted(ctx)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("流体云实时活动", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
+                    Text(when { !supportsLive -> "系统不支持"; liveOk -> "已授权"; else -> "未授权" },
+                        fontSize = 12.sp, color = if (liveOk) Color(0xFF4C9875) else secondary)
+                }
+                Text(
+                    "ColorOS 16 / Android 16 可将课前倒计时提升为流体云胶囊与卡片。需要系统授权「流体云显示实时活动」，未授权或系统不支持时仍显示普通常驻通知。",
+                    fontSize = 12.sp, color = secondary, lineHeight = 18.sp
+                )
+                if (supportsLive) {
+                    OutlinedButton(onClick = { KeepAliveService.openPromotionSettings(ctx) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) {
+                        Text(if (liveOk) "流体云设置" else "去开启流体云", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
         // 参考 GKD 的保活策略：透明悬浮窗 + 最近任务锁定 + 快捷设置磁贴
         val overlayOk = android.provider.Settings.canDrawOverlays(ctx)
         val overlayOn = overlayOk && KeepAliveOverlay.enabled(ctx)

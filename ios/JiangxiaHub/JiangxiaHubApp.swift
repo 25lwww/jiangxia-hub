@@ -18,6 +18,7 @@ struct JiangxiaHubApp: App {
                 store.reload()
                 ReminderCenter.shared.reschedule(plan: store.plan)
                 JwxtSyncIOS.runIfDue(force: false)
+                DormPowerIOS.runIfDue(force: false)
             } else if phase == .background {
                 HubBackground.scheduleNextRefresh()
             }

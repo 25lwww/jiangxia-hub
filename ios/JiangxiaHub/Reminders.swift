@@ -173,6 +173,7 @@ enum HubBackground {
                     t.setTaskCompleted(success: true)
                 }
             }
+            DormPowerIOS.runIfDue(force: false)
             JwxtSyncIOS.runIfDue(force: false) { _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { finish() }
             }
@@ -182,7 +183,9 @@ enum HubBackground {
 
     static func scheduleNextRefresh() {
         let req = BGAppRefreshTaskRequest(identifier: refreshID)
-        req.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 60 * 60)
+        var hours = 6.0
+        if DormPowerStoreIOS.enabled { hours = min(hours, Double(DormPowerStoreIOS.intervalHours)) }
+        req.earliestBeginDate = Date(timeIntervalSinceNow: hours * 3600)
         try? BGTaskScheduler.shared.submit(req)
     }
 }
