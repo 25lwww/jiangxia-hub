@@ -30,10 +30,12 @@ private func applyBarAppearanceRecursively(_ vc: UIViewController?, nav: UINavig
         navVC.navigationBar.scrollEdgeAppearance = nav
         navVC.navigationBar.compactAppearance = nav
         navVC.navigationBar.tintColor = accent
+        navVC.navigationBar.backgroundColor = nav.backgroundColor
     }
     if let tabVC = vc as? UITabBarController {
         tabVC.tabBar.standardAppearance = tab
         if #available(iOS 15.0, *) { tabVC.tabBar.scrollEdgeAppearance = tab }
+        tabVC.tabBar.backgroundColor = tab.backgroundColor
     }
     for child in vc.children { applyBarAppearanceRecursively(child, nav: nav, tab: tab, accent: accent) }
     applyBarAppearanceRecursively(vc.presentedViewController, nav: nav, tab: tab, accent: accent)
