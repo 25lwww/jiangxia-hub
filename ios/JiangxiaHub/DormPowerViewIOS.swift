@@ -50,8 +50,8 @@ struct DormPowerView: View {
             if roomVerify.isEmpty || rebind { loadAreas() }
             else if reading == nil { refresh() }
         }
-        .onChange(of: rebind) { if rebind && areas.isEmpty { loadAreas() } }
-        .onChange(of: roomVerify) { if !roomVerify.isEmpty && reading == nil && !loading { refresh() } }
+        .onChange(of: rebind) { _ in if rebind && areas.isEmpty { loadAreas() } }
+        .onChange(of: roomVerify) { _ in if !roomVerify.isEmpty && reading == nil && !loading { refresh() } }
     }
 
     private func treeCard(_ palette: HubPalette) -> some View {
