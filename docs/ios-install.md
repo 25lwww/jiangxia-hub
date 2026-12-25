@@ -21,7 +21,14 @@ iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 
 1. 下载release页最新版本的ipa文件
 2. 跟着这个教程来签名安装（https://www.bilibili.com/video/BV1UsbezNEPY/ ）
 
-## 方式二：Sideloadly（Windows / macOS）
+## 方式二：LiveContainer+SideStore（推荐）
+
+- 优点：无感快捷指令续签
+- 缺点：需要美区id
+1. 下载release页最新版本的ipa文件
+2. 跟着这个教程来签名安装（https://www.bilibili.com/video/BV1rok4zTEDQ ）
+
+## 方式三：Sideloadly（Windows / macOS）
 
 - 优点：会自动续签，不用理会软件的失效
 - 缺点：需要花点时间跟教程钻研，上手有点门槛
@@ -36,7 +43,7 @@ iOS 不允许像 Android 那样直接安装未签名应用，需要用电脑以 
    **设置 → 通用 → VPN 与设备管理 → 开发者 App → 你的 Apple ID → 信任**；
 6. 回到桌面打开「江夏校园通」，首次启动时允许通知；使用趣智蓝牙水控时允许蓝牙。
 
-## 方式三：AltStore / SideStore
+## 方式四：AltStore / SideStore（需iOS18+）
 
 - 优点：可自动续签
 - 缺点：需要手机和电脑在同一wifi下，且续签依赖电脑的运行
