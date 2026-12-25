@@ -27,7 +27,7 @@ private func applyHubBarAppearance(_ palette: HubPalette) {
         item.selected.titleTextAttributes = [.foregroundColor: UIColor(palette.accent)]
     }
     tab.standardAppearance = tabAppearance
-    tab.scrollEdgeAppearance = tabAppearance
+    if #available(iOS 15.0, *) { tab.scrollEdgeAppearance = tabAppearance }
     tab.isTranslucent = false
 }
 
