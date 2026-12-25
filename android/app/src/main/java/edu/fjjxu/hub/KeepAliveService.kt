@@ -110,9 +110,10 @@ class KeepAliveService:Service(){
    if(!(plan.enabled&&plan.start&&plan.minutes>0))return null
    val today=java.time.LocalDate.now()
    return plan.on(today).mapNotNull{l->
-    val raw=times.getOrElse(l.first-1){times.last()}
-    val st=if(l.customStart.isNotBlank())l.customStart else raw.substringBefore('-')
-    val et=if(l.customEnd.isNotBlank())l.customEnd else raw.substringAfter('-')
+    val rawStart=times.getOrElse(l.first-1){times.last()}
+    val rawEnd=times.getOrElse(l.last-1){times.last()}
+    val st=if(l.customStart.isNotBlank())l.customStart else rawStart.substringBefore('-')
+    val et=if(l.customEnd.isNotBlank())l.customEnd else rawEnd.substringAfter('-')
     val start=runCatching{java.time.LocalTime.parse(st)}.getOrNull()?:return@mapNotNull null
     val end=runCatching{java.time.LocalTime.parse(et)}.getOrNull()?:return@mapNotNull null
     val startMs=today.atTime(start).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -187,6 +188,21 @@ class KeepAliveService:Service(){
    return PendingIntent.getService(c,0x4A584C,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
+  @Volatile private var leftIconCache:android.graphics.Bitmap?=null
+  private fun countdownLeftIcon(c:Context):android.graphics.Bitmap?=runCatching{
+   leftIconCache?.let{return it}
+   val size=(40*c.resources.displayMetrics.density).toInt().coerceAtLeast(64)
+   val bmp=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+   val canvas=android.graphics.Canvas(bmp)
+   val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
+    color=android.graphics.Color.WHITE;textAlign=android.graphics.Paint.Align.CENTER
+    typeface=android.graphics.Typeface.DEFAULT_BOLD;textSize=size*0.30f
+   }
+   canvas.drawText("准备",size/2f,size*0.43f,paint)
+   canvas.drawText("上课",size/2f,size*0.76f,paint)
+   leftIconCache=bmp;bmp
+  }.getOrNull()
+
   private fun buildNotification(c:Context):Notification{
    val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    val plan=runCatching{PlanStore.load(c)}.getOrElse{Plan()}
@@ -195,7 +211,7 @@ class KeepAliveService:Service(){
    val promoted=live!=null&&!dismissed&&canPostPromoted(c)
    val text=if(live!=null&&!dismissed)countdownText(live)else defaultText(plan)
    val builder=NotificationCompat.Builder(c,CHANNEL_ID)
-    .setSmallIcon(android.R.drawable.ic_menu_info_details)
+    .setSmallIcon(R.drawable.ic_stat_hub)
     .setOngoing(true)
     .setShowWhen(false)
     .setOnlyAlertOnce(true)
@@ -212,6 +228,8 @@ class KeepAliveService:Service(){
      .setStyle(NotificationCompat.BigTextStyle().bigText(big))
      .setCategory(android.app.Notification.CATEGORY_PROGRESS)
      .addAction(android.R.drawable.ic_menu_close_clear_cancel,"关闭该提醒",dismissPendingIntent(c,info.key))
+    // ColorOS 第三方胶囊左侧使用通知大图标；用“准备上课”文字图代替默认的圆圈 i。
+    countdownLeftIcon(c)?.let{builder.setLargeIcon(it)}
    }else{
     builder.setContentTitle("江夏校园通 · 后台运行中").setContentText(text)
     if(text.startsWith("距离"))builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -219,7 +237,7 @@ class KeepAliveService:Service(){
    val notification=builder.build()
    if(promoted&&live!=null){
     notification.extras.putBoolean("android.requestPromotedOngoing",true)
-    notification.extras.putCharSequence("android.shortCriticalText","准备上课（${live.lesson.name}）${live.remain}分钟后")
+    notification.extras.putCharSequence("android.shortCriticalText","${live.remain}分钟后")
    }
    lastText="${live?.key.orEmpty()}|$dismissed|$promoted|$text"
    return notification
