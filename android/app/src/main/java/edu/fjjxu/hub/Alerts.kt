@@ -11,6 +11,8 @@ class Alerts: BroadcastReceiver() {
  override fun onReceive(context: Context, intent: Intent) {
   if(intent.action=="edu.fjjxu.hub.ALERT.REPLAN"){reschedule(context);refreshWidgets(context);return}
   if(intent.action=="edu.fjjxu.hub.ALERT.KEEPALIVE"){KeepAliveService.updateNotification(context);return}
+  if(intent.action=="edu.fjjxu.hub.ALERT.LIVE"){LiveUpdateTicker.onAlarm(context);return}
+  if(intent.action=="edu.fjjxu.hub.LIVE_DISMISS"){KeepAliveService.dismissLive(context,intent.getStringExtra("live_key").orEmpty());return}
   if(intent.action=="edu.fjjxu.hub.ALERT.WAKE"){ReminderTicker.schedule(context);return}
   // 部分厂商的闹钟会提前投递；带计划时间的提醒只有到点（留 1.5 秒容差）才发，提前到的按原时间重排一次。
   val plannedAt=intent.getLongExtra("at",0L)
@@ -131,7 +133,59 @@ fun reschedule(c:Context){
  prefs.edit().putStringSet("ids",scheduled).putInt("count",scheduled.size)
   .putString("next",if(nextAt==Long.MAX_VALUE) "" else nextLabel).putBoolean("exact",exactUsed).apply()
  runCatching{KeepAliveService.updateNotification(c)}
+ runCatching{LiveUpdateTicker.schedule(c)}
  runCatching{ReminderTicker.schedule(c)}
+}
+
+/** 未开启后台常驻时，用一条精确闹钟链在课前窗口每分钟刷新流体云；常驻服务运行时完全交给服务。 */
+object LiveUpdateTicker {
+ private const val ACTION="edu.fjjxu.hub.ALERT.LIVE"
+ private const val RC=0x4A5861
+ fun cancel(c:Context){
+  runCatching{
+   val am=c.getSystemService(AlarmManager::class.java)
+   val i=Intent(c,Alerts::class.java).setAction(ACTION)
+   PendingIntent.getBroadcast(c,RC,i,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let{am.cancel(it)}
+  }
+ }
+ fun schedule(c:Context){
+  if(KeepAliveService.running||Build.VERSION.SDK_INT<36||!KeepAliveService.canPostPromoted(c)){cancel(c);return}
+  val plan=PlanStore.load(c)
+  val next=nextAlarm(plan,System.currentTimeMillis())
+  if(next==null){cancel(c);return}
+  runCatching{
+   val am=c.getSystemService(AlarmManager::class.java)
+   val i=Intent(c,Alerts::class.java).setAction(ACTION)
+   val pi=PendingIntent.getBroadcast(c,RC,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+   val canExact=Build.VERSION.SDK_INT<31||am.canScheduleExactAlarms()
+   if(canExact)am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pi)
+   else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pi)
+  }
+ }
+ private fun nextAlarm(p:Plan,now:Long):Long?{
+  if(!(p.enabled&&p.start&&p.minutes>0))return null
+  val z=ZoneId.systemDefault();val today=Instant.ofEpochMilli(now).atZone(z).toLocalDate()
+  var best=Long.MAX_VALUE
+  for(offset in 0..6){
+   val d=today.plusDays(offset.toLong())
+   for(l in p.currentTerm(d).on(d)){
+    val raw=times.getOrElse(l.first-1){times.last()}
+    val st=if(l.customStart.isNotBlank())l.customStart else raw.substringBefore('-')
+    val start=runCatching{LocalTime.parse(st)}.getOrNull()?:continue
+    val startMs=d.atTime(start).atZone(z).toInstant().toEpochMilli()
+    val begin=startMs-p.minutes*60_000L
+    if(now<begin){if(begin<best)best=begin}
+    else if(now<startMs){val tick=minOf(now+60_000L,startMs);if(tick<best)best=tick}
+   }
+  }
+  return if(best==Long.MAX_VALUE)null else best
+ }
+ fun onAlarm(c:Context){
+  if(KeepAliveService.running){cancel(c);return}
+  val posted=KeepAliveService.postLiveNotification(c)
+  if(!posted)KeepAliveService.cancelLiveNotification(c)
+  schedule(c)
+ }
 }
 
 /** 立即发一条测试通知，用来确认通知渠道与权限是否正常。 */

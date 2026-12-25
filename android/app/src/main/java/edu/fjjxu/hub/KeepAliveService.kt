@@ -36,6 +36,7 @@ class KeepAliveService:Service(){
   instance=this
   ensureChannel(this)
   startForeground(NOTIFY_ID,buildNotification(this))
+  LiveUpdateTicker.cancel(this)
   scheduleNextRefresh(this)
   scheduleHandlerRefresh()
   ReminderTicker.schedule(this)
@@ -70,6 +71,7 @@ class KeepAliveService:Service(){
   instance=null
   running=false
   ReminderTicker.cancel()
+  runCatching{LiveUpdateTicker.schedule(this)}
   super.onDestroy()
  }
 
@@ -97,6 +99,7 @@ class KeepAliveService:Service(){
   const val PREF="hub_keepalive"
   const val KEY_ENABLED="enabled"
   const val ACTION_DISMISS_LIVE="edu.fjjxu.hub.KEEPALIVE_DISMISS_LIVE"
+  const val ACTION_DISMISS_LIVE_EPHEMERAL="edu.fjjxu.hub.LIVE_DISMISS"
   const val EXTRA_LIVE_KEY="live_key"
   const val KEY_DISMISSED_LIVE="dismissed_live_key"
   @Volatile var running=false
@@ -294,6 +297,65 @@ class KeepAliveService:Service(){
    }
   }
 
+  @Volatile private var ephemeralIcon:android.graphics.Bitmap?=null
+  private fun ephemeralLeftIcon(c:Context):android.graphics.Bitmap?=runCatching{
+   ephemeralIcon?.let{return it}
+   val size=(40*c.resources.displayMetrics.density).toInt().coerceAtLeast(64)
+   val bmp=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+   val canvas=android.graphics.Canvas(bmp)
+   val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
+    color=android.graphics.Color.WHITE;textAlign=android.graphics.Paint.Align.CENTER
+    typeface=android.graphics.Typeface.DEFAULT_BOLD;textSize=size*0.30f
+   }
+   canvas.drawText("准备",size/2f,size*0.43f,paint)
+   canvas.drawText("上课",size/2f,size*0.76f,paint)
+   ephemeralIcon=bmp;bmp
+  }.getOrNull()
+
+  private fun ephemeralDismissPendingIntent(c:Context,key:String):PendingIntent{
+   val i=Intent(c,Alerts::class.java).setAction(ACTION_DISMISS_LIVE_EPHEMERAL).putExtra(EXTRA_LIVE_KEY,key)
+   return PendingIntent.getBroadcast(c,0x4A584D,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  /** 不开后台常驻时，由 LiveUpdateTicker 闹钟在课前窗口直接发布流体云通知。 */
+  fun postLiveNotification(c:Context):Boolean=runCatching{
+   if(!canPostPromoted(c))return false
+   val plan=PlanStore.load(c)
+   val live=liveInfo(plan,System.currentTimeMillis())?:return false
+   if(dismissedKey(c)==live.key)return false
+   val l=live.lesson
+   val room=l.room.ifBlank{"地点待定"}
+   val line="$room  ${l.name}"
+   val title="${live.startText}-${live.endText}（${live.durationMin}分钟）"
+   val big=SpannableStringBuilder().append(line).append("\n").append("${live.remain}分钟后上课")
+   val start=line.length+1
+   big.setSpan(RelativeSizeSpan(1.35f),start,big.length,Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+   big.setSpan(StyleSpan(Typeface.BOLD),start,big.length,Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+   val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+   val builder=NotificationCompat.Builder(c,CHANNEL_ID)
+    .setSmallIcon(R.drawable.ic_stat_hub).setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
+    .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setContentIntent(open)
+    .setContentTitle(title).setContentText(line).setStyle(NotificationCompat.BigTextStyle().bigText(big))
+    .setCategory(android.app.Notification.CATEGORY_PROGRESS)
+    .addAction(android.R.drawable.ic_menu_close_clear_cancel,"关闭该提醒",ephemeralDismissPendingIntent(c,live.key))
+   ephemeralLeftIcon(c)?.let{builder.setLargeIcon(it)}
+   val n=builder.build()
+   n.extras.putBoolean("android.requestPromotedOngoing",true)
+   n.extras.putCharSequence("android.shortCriticalText","${live.remain}分钟后")
+   c.getSystemService(NotificationManager::class.java).notify(NOTIFY_ID,n)
+   true
+  }.getOrDefault(false)
+
+  fun cancelLiveNotification(c:Context){
+   if(running)return
+   runCatching{c.getSystemService(NotificationManager::class.java).cancel(NOTIFY_ID)}
+  }
+
+  fun dismissLive(c:Context,key:String){
+   if(key.isNotBlank())c.getSharedPreferences(PREF,0).edit().putString(KEY_DISMISSED_LIVE,key).apply()
+   if(running)updateNotification(c)else cancelLiveNotification(c)
+  }
+
   fun ensureChannel(c:Context){
    if(Build.VERSION.SDK_INT<26)return
    val nm=c.getSystemService(NotificationManager::class.java)
@@ -311,6 +373,7 @@ class KeepAliveService:Service(){
   fun start(c:Context){
    setEnabled(c,true)
    ensureChannel(c)
+   LiveUpdateTicker.cancel(c)
    runCatching{
     val i=Intent(c,KeepAliveService::class.java)
     if(Build.VERSION.SDK_INT>=26)c.startForegroundService(i) else c.startService(i)
@@ -319,6 +382,7 @@ class KeepAliveService:Service(){
 
   fun stop(c:Context){
    setEnabled(c,false)
+   runCatching{LiveUpdateTicker.schedule(c)}
    runCatching{
     val am=c.getSystemService(AlarmManager::class.java)
     val intent=Intent(c,Alerts::class.java).setAction("edu.fjjxu.hub.ALERT.KEEPALIVE")
