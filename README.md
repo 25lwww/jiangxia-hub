@@ -105,8 +105,9 @@
   - 新增「未公布成绩」课程列表。
 - 新增「查看学分」：按 2024/2025/2026 级和理工/人文社科/艺术类设置，统计自然科学、社会科学、美育教育、安全健康教育及总学分进度；课程归属与学分查询自正方选课名单接口。
 - 新增「宿舍电量查询」：通过完美校园云缴费接口按 主校区→楼栋→单元/楼层→房间 精确查询剩余电量（度），显示电价 0.533 元/度、预计用完时间、当前可用时长；支持自定义 1–24 小时定期查询与低电通知，按撑到次日 08:00 并预留 20% 余量判断，兼顾每日 00:00–00:30 结算时段。
-- 必备指南新增「选课教程」长图；网上办事大厅改为系统浏览器打开。
-- Android 流体云实时活动：课前提醒接入 Android 16 Live Updates；胶囊右侧仅显示「x分钟后」，左侧大图标显示「准备上课」，展开卡片显示完整上课时间（第一节开始到最后一节结束），不再只显示单节时间；增加独立的流体云权限设置卡片。
+- 必备指南新增「选课」分类与「选课教程」长图（已替换为最新长图）；网上办事大厅改为系统浏览器打开。
+- Android 流体云实时活动：课前提醒接入 Android 16 Live Updates；胶囊右侧仅显示「x分钟后」，左侧大图标显示「准备上课」；展开卡片显示完整上课时间（第一节开始到最后一节结束），地点与课程名称同一行同字号，x分钟后上课字号加大；常驻通知剩余课程改为「x门课」；增加独立的流体云权限设置卡片。
+- 开源致谢补充志愿汇、完美校园云缴费/电量查询及 ColorOS 流体云参考项目，软件内与 README 同步。
 - 版本号 Android 0.8.6（102）/ iOS 0.8.6（71）。
 
 ### v0.7.8
@@ -263,6 +264,9 @@ A：可以。新版导出的 `jxhub-backup` 加密 JSON 在 Android / iOS 均可
 - [ZZUPocket](https://github.com/3beuml/ZZUPocket)、[PalmZZU](https://github.com/Hutong1337/PalmZZU)（学习通通知/签到、快递取件适配器参考）
 - [Schedule](https://gitcode.com/2401_87059416/Schedule)、[shangkeschedule](https://github.com/qiqqqqq517/shangkeschedule)、[轻屿课表](https://github.com/Mutx163/mikcb)（课程提醒与保活实现参考）
 - [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)（UI设计参考）
+- [HBPU-Hub](https://github.com/25lwww/HBPU-Hub)（志愿汇功能与实现参考）
+- [perfect-campus_electricity-alert](https://github.com/zuwei522/perfect-campus_electricity-alert)、[wanmeixiaoyuandianfei](https://github.com/peterli222/wanmeixiaoyuandianfei)、[campus-electricity-monitor](https://github.com/jialiangh/campus-electricity-monitor)、[wanxiao-electric-apis](https://github.com/Jursin/wanxiao-electric-apis)、[WMXY](https://github.com/Mokusei-Hana/WMXY)、[campus-power-monitor](https://github.com/devfishzen/campus-power-monitor)、[astrbot_plugin_wanmei_dorm_power](https://github.com/cyqmq/astrbot_plugin_wanmei_dorm_power)（完美校园电量查询、云缴费接口与房间结构参考）
+- [sleepy](https://github.com/lingion/sleepy)、[torn-pda](https://github.com/Manuito83/torn-pda)、[DSHA](https://github.com/DSH-APP/DSHA)（ColorOS 流体云/Android 16 Live Updates 行为与样式参考）
 
 ## 许可
 
