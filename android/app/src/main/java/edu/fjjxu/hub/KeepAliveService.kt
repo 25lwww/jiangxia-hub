@@ -4,6 +4,11 @@ import android.app.*
 import android.content.*
 import android.os.Build
 import android.os.IBinder
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
 import androidx.core.app.NotificationCompat
 
 /**
@@ -139,7 +144,7 @@ class KeepAliveService:Service(){
        java.time.LocalTime.parse(if(l.customEnd.isNotBlank())l.customEnd else raw.substringAfter('-')).isAfter(now)
       }.getOrDefault(false)
      }
-     when{ remaining<=0->"课都上完了，好好休息一下吧"; else->"还剩 $remaining 节课" }
+     when{ remaining<=0->"课都上完了，好好休息一下吧"; else->"还剩 $remaining 门课" }
     }
    }
   }
@@ -221,10 +226,15 @@ class KeepAliveService:Service(){
    if(promoted){
     val info=live!!
     val l=info.lesson
-    val title="${info.startText}-${info.endText}（${info.durationMin}分钟） ${l.room.ifBlank{"地点待定"}}"
-    val big="${l.name}\n${info.remain}分钟后上课"
+    val room=l.room.ifBlank{"地点待定"}
+    val title="${info.startText}-${info.endText}（${info.durationMin}分钟）"
+    val line="$room  ${l.name}"
+    val big=SpannableStringBuilder().append(line).append("\n").append("${info.remain}分钟后上课")
+    val countdownStart=line.length+1
+    big.setSpan(RelativeSizeSpan(1.35f),countdownStart,big.length,Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+    big.setSpan(StyleSpan(Typeface.BOLD),countdownStart,big.length,Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     builder.setContentTitle(title)
-     .setContentText(l.name)
+     .setContentText(line)
      .setStyle(NotificationCompat.BigTextStyle().bigText(big))
      .setCategory(android.app.Notification.CATEGORY_PROGRESS)
      .addAction(android.R.drawable.ic_menu_close_clear_cancel,"关闭该提醒",dismissPendingIntent(c,info.key))

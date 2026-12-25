@@ -26,7 +26,18 @@ struct AboutView: View {
         ("PalmZZU", "https://github.com/Hutong1337/PalmZZU"),
         ("Schedule", "https://gitcode.com/2401_87059416/Schedule"),
         ("shangkeschedule", "https://github.com/qiqqqqq517/shangkeschedule"),
-        ("轻屿课表", "https://github.com/Mutx163/mikcb")
+        ("轻屿课表", "https://github.com/Mutx163/mikcb"),
+        ("HBPU-Hub", "https://github.com/25lwww/HBPU-Hub"),
+        ("perfect-campus_electricity-alert", "https://github.com/zuwei522/perfect-campus_electricity-alert"),
+        ("wanmeixiaoyuandianfei", "https://github.com/peterli222/wanmeixiaoyuandianfei"),
+        ("campus-electricity-monitor", "https://github.com/jialiangh/campus-electricity-monitor"),
+        ("wanxiao-electric-apis", "https://github.com/Jursin/wanxiao-electric-apis"),
+        ("WMXY", "https://github.com/Mokusei-Hana/WMXY"),
+        ("campus-power-monitor", "https://github.com/devfishzen/campus-power-monitor"),
+        ("astrbot_plugin_wanmei_dorm_power", "https://github.com/cyqmq/astrbot_plugin_wanmei_dorm_power"),
+        ("sleepy", "https://github.com/lingion/sleepy"),
+        ("torn-pda", "https://github.com/Manuito83/torn-pda"),
+        ("DSHA", "https://github.com/DSH-APP/DSHA")
     ]
 
     private func checkUpdate() {

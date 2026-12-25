@@ -9,11 +9,11 @@ struct GuideImage: Identifiable, Equatable {
 }
 
 enum GuideCatalog {
-    static let sections = ["校历", "学习", "校园生活", "校园地图"]
+    static let sections = ["校历", "选课", "校园生活", "校园地图"]
     static let images: [GuideImage] = [
         GuideImage(id: "cal_1", title: "上学期校历", asset: "guide_calendar_1.png", section: "校历"),
         GuideImage(id: "cal_2", title: "下学期校历", asset: "guide_calendar_2.png", section: "校历"),
-        GuideImage(id: "course_select", title: "选课教程", asset: "guide_course_select.png", section: "学习"),
+        GuideImage(id: "course_select", title: "选课教程", asset: "guide_course_select.jpg", section: "选课"),
         GuideImage(id: "map_1", title: "校园地图1", asset: "guide_map_1.jpg", section: "校园地图"),
         GuideImage(id: "map_2", title: "校园地图2", asset: "guide_map_2.jpg", section: "校园地图"),
         GuideImage(id: "map_3", title: "校园地图3", asset: "guide_map_3.jpg", section: "校园地图"),
