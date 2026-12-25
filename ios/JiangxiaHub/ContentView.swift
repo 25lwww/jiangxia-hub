@@ -1,34 +1,63 @@
 import SwiftUI
 import UIKit
 
-private func applyHubBarAppearance(_ palette: HubPalette) {
-    let nav = UINavigationBar.appearance()
-    let navAppearance = UINavigationBarAppearance()
-    navAppearance.configureWithOpaqueBackground()
-    navAppearance.backgroundColor = UIColor(palette.bg)
-    navAppearance.titleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
-    navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
-    nav.standardAppearance = navAppearance
-    nav.scrollEdgeAppearance = navAppearance
-    nav.compactAppearance = navAppearance
-    nav.tintColor = UIColor(palette.accent)
-    nav.isTranslucent = false
+private func makeNavAppearance(_ palette: HubPalette) -> UINavigationBarAppearance {
+    let a = UINavigationBarAppearance()
+    a.configureWithOpaqueBackground()
+    a.backgroundColor = UIColor(palette.bg)
+    a.titleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
+    a.largeTitleTextAttributes = [.foregroundColor: UIColor(palette.fg)]
+    return a
+}
 
-    let tab = UITabBar.appearance()
-    let tabAppearance = UITabBarAppearance()
-    tabAppearance.configureWithOpaqueBackground()
-    tabAppearance.backgroundColor = UIColor(palette.surface)
-    for item in [tabAppearance.stackedLayoutAppearance,
-                 tabAppearance.inlineLayoutAppearance,
-                 tabAppearance.compactInlineLayoutAppearance] {
+private func makeTabAppearance(_ palette: HubPalette) -> UITabBarAppearance {
+    let a = UITabBarAppearance()
+    a.configureWithOpaqueBackground()
+    a.backgroundColor = UIColor(palette.surface)
+    for item in [a.stackedLayoutAppearance, a.inlineLayoutAppearance, a.compactInlineLayoutAppearance] {
         item.normal.iconColor = UIColor(palette.secondary)
         item.normal.titleTextAttributes = [.foregroundColor: UIColor(palette.secondary)]
         item.selected.iconColor = UIColor(palette.accent)
         item.selected.titleTextAttributes = [.foregroundColor: UIColor(palette.accent)]
     }
+    return a
+}
+
+private func applyBarAppearanceRecursively(_ vc: UIViewController?, nav: UINavigationBarAppearance, tab: UITabBarAppearance, accent: UIColor) {
+    guard let vc = vc else { return }
+    if let navVC = vc as? UINavigationController {
+        navVC.navigationBar.standardAppearance = nav
+        navVC.navigationBar.scrollEdgeAppearance = nav
+        navVC.navigationBar.compactAppearance = nav
+        navVC.navigationBar.tintColor = accent
+    }
+    if let tabVC = vc as? UITabBarController {
+        tabVC.tabBar.standardAppearance = tab
+        if #available(iOS 15.0, *) { tabVC.tabBar.scrollEdgeAppearance = tab }
+    }
+    for child in vc.children { applyBarAppearanceRecursively(child, nav: nav, tab: tab, accent: accent) }
+    applyBarAppearanceRecursively(vc.presentedViewController, nav: nav, tab: tab, accent: accent)
+}
+
+private func applyHubBarAppearance(_ palette: HubPalette) {
+    let nav = UINavigationBar.appearance()
+    let navAppearance = makeNavAppearance(palette)
+    nav.standardAppearance = navAppearance
+    nav.scrollEdgeAppearance = navAppearance
+    nav.compactAppearance = navAppearance
+    nav.tintColor = UIColor(palette.accent)
+
+    let tab = UITabBar.appearance()
+    let tabAppearance = makeTabAppearance(palette)
     tab.standardAppearance = tabAppearance
     if #available(iOS 15.0, *) { tab.scrollEdgeAppearance = tabAppearance }
-    tab.isTranslucent = false
+
+    // 当前已经创建的 UINavigationController / UITabBarController 不会因为 appearance 变化自动重绘，
+    // 需要直接刷新，否则切换深浅主题后“我的”等页面的顶部栏会停留旧颜色。
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    for window in windows {
+        applyBarAppearanceRecursively(window.rootViewController, nav: navAppearance, tab: tabAppearance, accent: UIColor(palette.accent))
+    }
 }
 
 struct ContentView: View {
