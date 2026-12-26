@@ -262,7 +262,7 @@ private fun previewRecords():List<ZyhRecord>{
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()){
         Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
             TextButton(onClick=onBack){Text("‹ 返回")}
-            Text("志愿汇",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+            Text("志愿汇",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=18.sp,color=MaterialTheme.colorScheme.onBackground)
             if(session!=null&&!preview)TextButton(onClick={reloadAll()},enabled=!busy){Text("刷新")}
         }
         if(!status.isBlank()){

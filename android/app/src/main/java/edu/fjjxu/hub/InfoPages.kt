@@ -238,7 +238,7 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
         Surface(shape = RoundedCornerShape(21.dp), color = surface) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("透明保活悬浮窗", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
+                    Text("透明保活悬浮窗（可选）", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
                     Text(if (overlayOn) "已开启" else "未开启", fontSize = 12.sp, color = if (overlayOn) Color(0xFF4C9875) else secondary)
                 }
                 Text(
