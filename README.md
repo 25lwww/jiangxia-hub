@@ -34,6 +34,8 @@
   <img src="docs/4.jpg" width="19%" />
   <img src="docs/5.jpg" width="19%" />
   <img src="docs/6.jpg" width="19%" />
+  <img src="docs/7.jpg" width="19%" />
+  <img src="docs/8.jpg" width="19%" />
 </p>
 
 ## 核心功能
