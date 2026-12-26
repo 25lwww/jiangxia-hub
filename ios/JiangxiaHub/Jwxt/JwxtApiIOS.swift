@@ -1,8 +1,24 @@
 import Foundation
 import CommonCrypto
 
+private final class JwxtSchoolTrustDelegate: NSObject, URLSessionDelegate {
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let host = challenge.protectionSpace.host.lowercased()
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           host.hasSuffix("fjjxu.edu.cn"), let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
+}
+
 /// 正方 v9 教务接口（课表/成绩/考试），Cookie 来自 JwxtSessionIOS；过期时用本机保存账密尝试原生静默登录。
 enum JwxtApiIOS {
+    private static let schoolSession: URLSession = {
+        URLSession(configuration: .default, delegate: JwxtSchoolTrustDelegate(), delegateQueue: nil)
+    }()
     enum ApiError: Error { case expired; case message(String) }
     struct Grade: Identifiable {
         let id = UUID()
@@ -112,7 +128,7 @@ enum JwxtApiIOS {
         req.setValue(jwxtRoot + "xtgl/index_initMenu.html?jsdm=xs", forHTTPHeaderField: "Referer")
         req.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         req.httpBody = formBody(form)
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        schoolSession.dataTask(with: req) { data, response, error in
             if let error = error {
                 DispatchQueue.main.async { completion(.failure(.message(error.localizedDescription))) }
                 return
@@ -372,7 +388,7 @@ enum JwxtApiIOS {
         var req = URLRequest(url: URL(string: authLogin)!)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        schoolSession.dataTask(with: req) { data, response, error in
             guard error == nil, let data = data, let page = String(data: data, encoding: .utf8) else {
                 DispatchQueue.main.async { completion(false) }; return
             }
@@ -400,7 +416,7 @@ enum JwxtApiIOS {
                 DispatchQueue.main.async { completion(false) }; return
             }
             let capURLString = authRoot + "needCaptcha.html?username=" + formEncode(account) + "&pwdEncrypt2=pwdEncryptSalt&v=\(Int(Date().timeIntervalSince1970 * 1000))"
-            URLSession.shared.dataTask(with: URL(string: capURLString)!) { capData, _, _ in
+            schoolSession.dataTask(with: URL(string: capURLString)!) { capData, _, _ in
                 let cap = capData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let parts = cap.components(separatedBy: "::::")
                 let mainPart = (parts.first ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " \"\n\r"))
@@ -423,7 +439,7 @@ enum JwxtApiIOS {
                 post.setValue(authLogin, forHTTPHeaderField: "Referer")
                 post.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
                 post.httpBody = body
-                URLSession.shared.dataTask(with: post) { _, resp, err in
+                schoolSession.dataTask(with: post) { _, resp, err in
                     let final = resp?.url?.absoluteString ?? ""
                     let ok = err == nil && isJwxtHome(final)
                     if ok {

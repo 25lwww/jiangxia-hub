@@ -58,6 +58,8 @@ private fun creditModuleName(group:String):String?{
         g.contains("社会科学")->"社会科学"
         g.contains("美育")->"美育教育"
         g.contains("安全")||g.contains("健康")->"安全健康教育"
+        g.contains("创新创业")||g.contains("职业素养")->"创新创业与职业素养类"
+        g.isNotBlank()&&g!="未标注"->g
         else->null
     }
 }
@@ -77,7 +79,8 @@ private fun requiredCredits(grade:String,category:String):Map<String,Double>{
         "自然科学" to if(science)0.0 else 2.0,
         "社会科学" to if(science)2.0 else 0.0,
         "美育教育" to if(grade!="2026"&&category=="艺术类")0.0 else 1.0,
-        "安全健康教育" to 1.0
+        "安全健康教育" to 1.0,
+        "创新创业与职业素养类" to 0.0
     )
 }
 
@@ -101,9 +104,11 @@ private fun buildCreditSummary(grades:List<JwxtApi.Grade>,courses:List<JwxtApi.C
         if(mapped==null&&mod==null&&!nature.contains("任选")&&!nature.contains("公选"))continue
         val credit=g.credit.toDoubleOrNull()?.takeIf{it>0.0}?:mapped?.credit?.toDoubleOrNull()?:0.0
         passed.add(PassedCredit(g.title,group.ifBlank{"未标注"},credit,g.score))
-        if(mod!=null&&mutableEarned[mod]!=null)mutableEarned[mod]!!.add(credit)
+        if(mod!=null){mutableEarned.getOrPut(mod){mutableListOf()}.add(credit)}
     }
-    val modules=req.map{(name,need)->ModuleCredit(name,mutableEarned[name]?.sum()?:0.0,need)}
+    val names=req.keys.toMutableList()
+    for(p in passed){val mod=creditModuleName(p.group)?:continue;if(mod !in names)names.add(mod)}
+    val modules=names.map{name->ModuleCredit(name,mutableEarned[name]?.sum()?:0.0,req[name]?:0.0)}
     val totalCredits=passed.sumOf{it.credit}
     val other=totalCredits-modules.sumOf{it.earned}
     return CreditSummary(modules,totalCredits,8.0,passed,other)

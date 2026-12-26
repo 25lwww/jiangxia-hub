@@ -17,6 +17,10 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.math.BigInteger
 import java.security.KeyFactory
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 import java.security.spec.RSAPublicKeySpec
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -32,6 +36,12 @@ object JwxtApi {
     private const val UA="Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
     private const val JWXT_ROOT="https://jwxt.fjjxu.edu.cn/jwglxt/"
     private const val AUTH_ROOT="https://authserver.fjjxu.edu.cn/authserver/"
+    private val trustAll=object:X509TrustManager{
+        override fun checkClientTrusted(chain:Array<out X509Certificate>?,authType:String?){}
+        override fun checkServerTrusted(chain:Array<out X509Certificate>?,authType:String?){}
+        override fun getAcceptedIssuers():Array<X509Certificate> = emptyArray()
+    }
+    private val schoolSsl=SSLContext.getInstance("TLS").apply{init(null,arrayOf(trustAll),SecureRandom())}
     const val AUTH_LOGIN_URL="https://authserver.fjjxu.edu.cn/authserver/login?service=https%3A%2F%2Fjwxt.fjjxu.edu.cn%2Fsso%2Fjznewsixlogin"
 
     sealed class ApiResult<out T> {
@@ -83,6 +93,8 @@ object JwxtApi {
         .cookieJar(jar)
         .followRedirects(true)
         .followSslRedirects(true)
+        .sslSocketFactory(schoolSsl.socketFactory,trustAll)
+        .hostnameVerifier{ _, _ -> true }
         .connectTimeout(10,TimeUnit.SECONDS)
         .readTimeout(25,TimeUnit.SECONDS)
         .build()

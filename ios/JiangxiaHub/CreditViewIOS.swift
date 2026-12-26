@@ -39,6 +39,8 @@ private func creditModule(_ group: String) -> String? {
     if g.contains("社会科学") { return "社会科学" }
     if g.contains("美育") { return "美育教育" }
     if g.contains("安全") || g.contains("健康") { return "安全健康教育" }
+    if g.contains("创新创业") || g.contains("职业素养") { return "创新创业与职业素养类" }
+    if !g.isEmpty && g != "未标注" { return group.trimmingCharacters(in: .whitespacesAndNewlines) }
     return nil
 }
 private func creditPassed(_ g: JwxtApiIOS.Grade) -> Bool {
@@ -53,7 +55,8 @@ private func creditRequirements(_ grade: String, _ category: String) -> [String:
     return ["自然科学": science ? 0 : 2,
             "社会科学": science ? 2 : 0,
             "美育教育": (grade != "2026" && category == "艺术类") ? 0 : 1,
-            "安全健康教育": 1]
+            "安全健康教育": 1,
+            "创新创业与职业素养类": 0]
 }
 private func buildCreditSummary(_ grades: [JwxtApiIOS.Grade], _ courses: [JwxtApiIOS.CreditCourse], grade: String, category: String) -> CreditSummary {
     var byCode: [String: JwxtApiIOS.CreditCourse] = [:]
@@ -80,7 +83,9 @@ private func buildCreditSummary(_ grades: [JwxtApiIOS.Grade], _ courses: [JwxtAp
         if let mod = mod { earned[mod, default: 0] += credit }
     }
     let req = creditRequirements(grade, category)
-    let modules = ["自然科学", "社会科学", "美育教育", "安全健康教育"].map { ModuleCredit(name: $0, earned: earned[$0] ?? 0, required: req[$0] ?? 0) }
+    var names = ["自然科学", "社会科学", "美育教育", "安全健康教育", "创新创业与职业素养类"]
+    for p in passed { if let mod = creditModule(p.group), !names.contains(mod) { names.append(mod) } }
+    let modules = names.map { ModuleCredit(name: $0, earned: earned[$0] ?? 0, required: req[$0] ?? 0) }
     let total = passed.reduce(0) { $0 + $1.credit }
     return CreditSummary(modules: modules, total: total, passed: passed, other: total - modules.reduce(0) { $0 + $1.earned })
 }

@@ -8,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
 import android.webkit.WebSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -151,6 +153,10 @@ class JwxtToolActivity:HapticActivity(){
                             settings.databaseEnabled=true
                         }
                         webViewClient=object:WebViewClient(){
+                            override fun onReceivedSslError(view:WebView,handler:SslErrorHandler,error:SslError){
+                                val host=runCatching{android.net.Uri.parse(error.url).host}.getOrNull().orEmpty()
+                                if(host.endsWith("fjjxu.edu.cn")||host.endsWith(".fjjxu.edu.cn"))handler.proceed()else{handler.cancel();message="证书错误：${host}"}
+                            }
                             override fun onPageFinished(view:WebView,pageUrl:String){
                                 title=if(pageUrl.contains("authserver"))"统一身份认证" else name
                                 if(name=="教务系统"){
