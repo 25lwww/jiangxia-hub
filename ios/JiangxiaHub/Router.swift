@@ -35,8 +35,10 @@ struct HubSheetView: View {
     let sheet: HubSheet
     @EnvironmentObject var store: PlanStore
     @EnvironmentObject var router: HubRouter
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        Group {
         switch sheet {
         case .qizhi: QizhiHomeView()
         case .express: ExpressView()
@@ -50,6 +52,10 @@ struct HubSheetView: View {
         case .dormPower: DormPowerView()
         case .lexSettings: LexiaotongSettingsView()
         }
+        }
+        .onAppear { applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
+        .onChange(of: scheme) { _ in applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
+        .onChange(of: store.plan.theme) { _ in applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
     }
 }
 

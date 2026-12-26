@@ -41,7 +41,7 @@ private func applyBarAppearanceRecursively(_ vc: UIViewController?, nav: UINavig
     applyBarAppearanceRecursively(vc.presentedViewController, nav: nav, tab: tab, accent: accent)
 }
 
-private func applyHubBarAppearance(_ palette: HubPalette) {
+func applyHubBarAppearance(_ palette: HubPalette) {
     let nav = UINavigationBar.appearance()
     let navAppearance = makeNavAppearance(palette)
     nav.standardAppearance = navAppearance
@@ -60,6 +60,11 @@ private func applyHubBarAppearance(_ palette: HubPalette) {
     for window in windows {
         applyBarAppearanceRecursively(window.rootViewController, nav: navAppearance, tab: tabAppearance, accent: UIColor(palette.accent))
     }
+}
+
+func applyHubBarAppearanceDeferred(_ palette: HubPalette) {
+    applyHubBarAppearance(palette)
+    DispatchQueue.main.async { applyHubBarAppearance(palette) }
 }
 
 struct ContentView: View {
@@ -143,10 +148,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: scheme) { _ in
-            applyHubBarAppearance(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
+            applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
         }
         .onChange(of: store.plan.theme) { _ in
-            applyHubBarAppearance(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
+            applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
         }
     }
 }
