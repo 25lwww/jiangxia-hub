@@ -53,9 +53,9 @@ struct HubSheetView: View {
         case .lexSettings: LexiaotongSettingsView()
         }
         }
-        .onAppear { applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
-        .onChange(of: scheme) { _ in applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
-        .onChange(of: store.plan.theme) { _ in applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme)) }
+        .onAppear { applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme)) }
+        .onChange(of: scheme) { _ in applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme)) }
+        .onChange(of: store.plan.theme) { _ in applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme)) }
     }
 }
 

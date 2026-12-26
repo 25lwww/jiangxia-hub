@@ -62,6 +62,15 @@ func applyHubBarAppearance(_ palette: HubPalette) {
     }
 }
 
+/// 栏外观必须使用当前真实窗口外观：跟随系统时不能依赖可能滞后的 SwiftUI colorScheme。
+func hubBarPalette(_ theme: Int) -> HubPalette {
+    if theme == 1 { return .dark }
+    if theme == 2 { return .light }
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    let style = (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.traitCollection.userInterfaceStyle ?? .unspecified
+    return style == .dark ? .dark : .light
+}
+
 func applyHubBarAppearanceDeferred(_ palette: HubPalette) {
     applyHubBarAppearance(palette)
     DispatchQueue.main.async { applyHubBarAppearance(palette) }
@@ -136,7 +145,7 @@ struct ContentView: View {
                 .environmentObject(router)
         }
         .onAppear {
-            applyHubBarAppearance(palette)
+            applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme))
             ReminderCenter.shared.authorizationStatus { status in
                 if status == .notDetermined {
                     ReminderCenter.shared.requestAuthorization { _ in
@@ -148,10 +157,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: scheme) { _ in
-            applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
+            applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme))
         }
         .onChange(of: store.plan.theme) { _ in
-            applyHubBarAppearanceDeferred(HubPalette.resolve(theme: store.plan.theme, scheme: scheme))
+            applyHubBarAppearanceDeferred(hubBarPalette(store.plan.theme))
         }
     }
 }

@@ -6,14 +6,13 @@ import UserNotifications
 struct JiangxiaHubApp: App {
     @StateObject private var store = PlanStore.shared
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var systemScheme
     @UIApplicationDelegateAdaptor(HubAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
-                .preferredColorScheme(store.plan.theme == 1 ? .dark : (store.plan.theme == 2 ? .light : systemScheme))
+                .preferredColorScheme(store.plan.theme == 1 ? .dark : (store.plan.theme == 2 ? .light : nil))
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
