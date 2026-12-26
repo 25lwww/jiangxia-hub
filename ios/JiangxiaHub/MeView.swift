@@ -174,7 +174,6 @@ struct MeView: View {
                                 Button("删除") { pendingDelete = t }
                                     .font(.system(size: 12))
                                     .foregroundColor(palette.accent)
-                                    .disabled(plan.terms.count <= 1 || plan.activeTerm == t.title)
                             }
                         }
                     }
@@ -346,9 +345,14 @@ struct MeView: View {
     }
 
     private func deleteTerm(_ t: Term) {
-        guard t.lessons.isEmpty, t.title != store.plan.activeTerm else { pendingDelete = nil; return }
+        guard t.lessons.isEmpty else { pendingDelete = nil; return }
         store.update { p in
+            let wasActive = p.activeTerm == t.title
             p.terms.removeAll { $0.title == t.title }
+            if p.terms.isEmpty { p.terms = [Term()] }
+            if wasActive || p.activeTerm.isEmpty || !p.terms.contains(where: { $0.title == p.activeTerm }) {
+                p.activeTerm = p.terms.first?.title ?? ""
+            }
         }
         pendingDelete = nil
     }
