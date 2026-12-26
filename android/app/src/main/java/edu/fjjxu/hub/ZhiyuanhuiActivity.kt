@@ -127,13 +127,23 @@ private fun previewRecords():List<ZyhRecord>{
         }else status="$prefix：${e.message?:e.javaClass.simpleName}"
     }
     suspend fun loadAll(s:ZhiyuanhuiApi.Session){
-        val prof=withContext(Dispatchers.IO){ZhiyuanhuiApi.profile(s)}
-        val st=withContext(Dispatchers.IO){ZhiyuanhuiApi.signState(s)}
+        var prof:ZhiyuanhuiApi.Profile?=null
+        var lastError:Throwable?=null
+        for(attempt in 0..2){
+            try{prof=withContext(Dispatchers.IO){ZhiyuanhuiApi.profile(s)};break}
+            catch(t:Throwable){
+                if(t is ZhiyuanhuiApi.ApiException&&t.sessionExpired)throw t
+                lastError=t
+                if(attempt<2)delay(450L*(attempt+1))
+            }
+        }
+        val loadedProfile=prof?:throw lastError?:ZhiyuanhuiApi.ApiException("加载失败")
+        val st=withContext(Dispatchers.IO){runCatching{ZhiyuanhuiApi.signState(s)}.getOrNull()}
         val detail=if(st!=null&&st.operation=="sign_out"&&st.cardActivityId.isNotBlank())
             withContext(Dispatchers.IO){runCatching{ZhiyuanhuiApi.signDetail(s,st.operation,st.cardActivityId,"",0.0,0.0)}.getOrNull()} else null
         val rec=withContext(Dispatchers.IO){runCatching{ZhiyuanhuiApi.myRecords(s)}.getOrElse{emptyList()}}
         val su=withContext(Dispatchers.IO){runCatching{ZhiyuanhuiApi.mySignups(s,null,null)}.getOrElse{emptyList()}}
-        profile=prof;signState=st;signActivity=detail;records=rec;signups=su
+        profile=loadedProfile;signState=st;signActivity=detail;records=rec;signups=su
         val loc=location
         if(loc!=null){
             val bd=ZhiyuanhuiApi.wgs84ToBd09(loc.latitude,loc.longitude)

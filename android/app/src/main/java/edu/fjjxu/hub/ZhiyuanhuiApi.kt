@@ -44,8 +44,10 @@ object ZhiyuanhuiApi {
     private fun form(fields:Map<String,String>)=fields.entries.joinToString("&"){enc(it.key)+"="+enc(it.value)}
     private fun post(url:String,fields:Map<String,String>,headers:Map<String,String>):Resp{
         val conn=URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod="POST";conn.connectTimeout=15000;conn.readTimeout=20000
+        conn.requestMethod="POST";conn.connectTimeout=8000;conn.readTimeout=10000
         conn.doOutput=true;conn.instanceFollowRedirects=false
+        conn.useCaches=false
+        conn.setRequestProperty("Connection","close")
         headers.forEach{conn.setRequestProperty(it.key,it.value)}
         conn.outputStream.use{it.write(form(fields).toByteArray(Charsets.UTF_8))}
         val code=conn.responseCode
