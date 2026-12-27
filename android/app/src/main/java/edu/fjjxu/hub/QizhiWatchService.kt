@@ -80,7 +80,11 @@ class QizhiWatchService:Service(){
             }
             val check=runCatching{QizhiClient.queryUsing(s,sn)}.getOrNull()
             if(check?.apiOk==true){
-                if(check.orderNo.isBlank()){QizhiStore.clearOrder(this,s);postFinished("设备已报告空闲");stopSelf();return}
+                if(check.orderNo.isBlank()){
+                    val savedOrder=order.optString("order")
+                    val keep=savedOrder.isNotBlank()&&QizhiClient.unsettledPreDeduct(s,sn,savedOrder)!=false
+                    if(!keep){QizhiStore.clearOrder(this,s);postFinished("设备已报告空闲");stopSelf();return}
+                }
                 if(check.orderNo!=order.optString("order")||!check.isOwner){updateNotification("检测到订单变化，请打开应用检查设备");delay(15_000);continue}
                 val elapsed=((now-startedAt)/1000).coerceAtLeast(0)
                 updateNotification("${order.optString("name","热水设备")} · 用水 ${elapsed/60} 分钟")

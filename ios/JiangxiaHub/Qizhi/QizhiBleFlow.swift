@@ -383,9 +383,12 @@ final class QzWatcher {
             let check = QizhiAPI.queryUsing(session, sn: sn)
             if check.apiOk {
                 if check.orderNo.isEmpty {
-                    QizhiStore.clearOrder(session)
-                    notify("设备已报告空闲")
-                    return
+                    let keep = !orderNo.isEmpty && QizhiAPI.unsettledPreDeduct(session, sn: sn, order: orderNo) != false
+                    if !keep {
+                        QizhiStore.clearOrder(session)
+                        notify("设备已报告空闲")
+                        return
+                    }
                 }
                 if check.orderNo != orderNo || !check.isOwner {
                     notify("检测到订单变化，请打开应用检查设备")

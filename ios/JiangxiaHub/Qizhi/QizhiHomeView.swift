@@ -476,12 +476,18 @@ struct QizhiHomeView: View {
         let order = QizhiAPI.queryUsing(s, sn: info.sn)
         if !order.apiOk { return (nil, "订单状态查询失败") }
         if !order.orderNo.isEmpty && !order.isOwner { return (nil, "设备正由其他账户使用") }
+        var keepOrder = ""
+        if order.orderNo.isEmpty, let saved = QizhiStore.activeOrder(s), QizhiAPI.str(saved["sn"]) == info.sn {
+            let savedOrder = QizhiAPI.str(saved["order"])
+            if !savedOrder.isEmpty, QizhiAPI.unsettledPreDeduct(s, sn: info.sn, order: savedOrder) != false { keepOrder = savedOrder }
+        }
+        let active = !order.orderNo.isEmpty && order.isOwner ? order.orderNo : keepOrder
         let device = QzWaterDevice(name: info.name, mac: ledger, sn: info.sn, id: info.id,
                                    projectId: info.projectId, smallTypeId: info.smallTypeId,
                                    bigTypeId: info.bigTypeId, isBle: info.isBle ?? true,
                                    favourite: existing != nil,
-                                   activeOrder: order.isOwner ? order.orderNo : "",
-                                   owner: !order.orderNo.isEmpty && order.isOwner,
+                                   activeOrder: active,
+                                   owner: !active.isEmpty,
                                    ledgerMac: ledger, peripheralId: f.id.uuidString)
         if !order.orderNo.isEmpty && order.isOwner {
             QizhiStore.rememberPeripheral(peripheralId: f.id.uuidString, mac: ledger)
@@ -759,8 +765,10 @@ struct QizhiHomeView: View {
                 return
             }
             var confirmedOrder = ""
-            for _ in 0..<8 {
-                Thread.sleep(forTimeInterval: 0.9)
+            let deadline = Date().timeIntervalSince1970 + 12
+            for attempt in 0..<12 {
+                if attempt > 0 && Date().timeIntervalSince1970 >= deadline { break }
+                Thread.sleep(forTimeInterval: 0.7)
                 let check = QizhiAPI.startResult(s, sn: device.sn)
                 if check.ok, let d = check.data {
                     let no = QizhiAPI.str(d["orderNo"])
@@ -770,10 +778,14 @@ struct QizhiHomeView: View {
                     }
                 }
             }
+            if confirmedOrder.isEmpty, Date().timeIntervalSince1970 < deadline {
+                let q = QizhiAPI.queryUsing(s, sn: device.sn)
+                if q.apiOk, q.isOwner, !q.orderNo.isEmpty { confirmedOrder = q.orderNo }
+            }
             DispatchQueue.main.async {
                 busy = false
                 if confirmedOrder.isEmpty {
-                    status = "开水结果尚未确认，未重复提交请求；请手动刷新订单状态"
+                    status = "开启结果未确认，请检查是否出水"
                 } else {
                     registerActiveOrder(device, order: confirmedOrder, at: Date().timeIntervalSince1970 * 1000)
                     status = "已确认开始用水"

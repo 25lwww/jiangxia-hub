@@ -127,9 +127,17 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
         val resolved=info?:return null
         val order=withContext(Dispatchers.IO){runCatching{QizhiClient.queryUsing(s,resolved.sn)}}.getOrNull()?:return null
         if(!order.apiOk||(order.orderNo.isNotBlank()&&!order.isOwner))return null
+        var keepOrder=""
+        if(order.orderNo.isBlank()){
+            val saved=QizhiStore.activeOrder(context,s)
+            if(saved?.optString("sn")==resolved.sn){
+                val savedOrder=saved.optString("order")
+                if(savedOrder.isNotBlank()&&withContext(Dispatchers.IO){QizhiClient.unsettledPreDeduct(s,resolved.sn,savedOrder)}!=false)keepOrder=savedOrder
+            }
+        }
         return d.copy(name=resolved.name,sn=resolved.sn,id=resolved.id,projectId=resolved.projectId,bigTypeId=resolved.bigTypeId,
             smallTypeId=resolved.smallTypeId,isBle=resolved.isBle?:true,ledgerMac=ledger,
-            activeOrder=order.orderNo.takeIf{order.isOwner}.orEmpty(),owner=order.orderNo.isNotBlank()&&order.isOwner)
+            activeOrder=order.orderNo.takeIf{order.isOwner}.orEmpty().ifBlank{keepOrder},owner=order.orderNo.isNotBlank()&&order.isOwner||keepOrder.isNotBlank())
     }
     fun loadLocalState(){
         val s=session?:return
@@ -290,15 +298,20 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                 }
                 val started=withContext(Dispatchers.IO){runCatching{QizhiClient.start(s,device.sn)}}.getOrNull()
                 if(started?.ok!=true){status="开水请求未确认：${started?.message?:"网络失败"}；请先核对设备状态，不会自动重发";return@launch}
-                var confirmed:JSONObject?=null
-                for(attempt in 1..8){
-                    delay(900)
+                val deadline=System.currentTimeMillis()+12_000L
+                var no=""
+                for(attempt in 0 until 12){
+                    if(attempt>0&&System.currentTimeMillis()>=deadline)break
+                    delay(700)
                     val check=withContext(Dispatchers.IO){runCatching{QizhiClient.startResult(s,device.sn)}}.getOrNull()
                     val data=check?.data
-                    if(check?.ok==true&&data!=null&&data.optString("orderNo").isNotBlank()&&data.optString("deviceSnCode")==device.sn){confirmed=data;break}
+                    if(check?.ok==true&&data!=null&&data.optString("orderNo").isNotBlank()&&data.optString("deviceSnCode")==device.sn){no=data.optString("orderNo");break}
                 }
-                val no=confirmed?.optString("orderNo","").orEmpty()
-                if(no.isBlank())status="开水结果尚未确认，未重复提交请求；请手动刷新订单状态"
+                if(no.isBlank()&&System.currentTimeMillis()<deadline){
+                    val q=withContext(Dispatchers.IO){runCatching{QizhiClient.queryUsing(s,device.sn)}}.getOrNull()
+                    if(q?.apiOk==true&&q.isOwner&&q.orderNo.isNotBlank())no=q.orderNo
+                }
+                if(no.isBlank())status="开启结果未确认，请检查是否出水"
                 else{registerActiveOrder(device,no,System.currentTimeMillis());status="已确认开始用水"}
             }catch(t:Throwable){
                 status="操作失败：${t.message?:t.javaClass.simpleName}"

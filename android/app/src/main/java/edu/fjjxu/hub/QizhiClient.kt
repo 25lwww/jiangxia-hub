@@ -135,6 +135,18 @@ object QizhiClient {
         val ok=(j.optBoolean("success",false)||code==307)&&!(code==307&&order.isBlank())
         return OrderQuery(ok,order,d?.optBoolean("isOwner",false)?:false,code)
     }
+    /** 查询订单结算结果；true=仍未结算预扣，false=已结算/其他，null=网络或接口异常。 */
+    fun unsettledPreDeduct(s:Session,sn:String,order:String):Boolean?{
+        if(order.isBlank())return false
+        val r=runCatching{consumeResult(s,sn,order)}.getOrNull()?:return null
+        if(!r.ok)return null
+        val d=r.data?:return false
+        val consume=d.optDouble("consumeMoney",Double.NaN)
+        val pre=d.optDouble("preDeductMoney",Double.NaN)
+        val preAfter=d.optDouble("preDeductMoneyAfter",Double.NaN)
+        if(consume.isNaN()||pre.isNaN()||preAfter.isNaN())return false
+        return consume==0.0&&pre>0.0&&preAfter==pre
+    }
     fun projectAccountMap(s:Session):Map<String,String>{
         val j=request("/user/project/list","GET",auth(s));val a=j.optJSONArray("data")?:return mapOf(s.projectId to s.accountId);val out=mutableMapOf(s.projectId to s.accountId)
         for(i in 0 until a.length()){val o=a.optJSONObject(i)?:continue;if(o.optString("userId").let{it.isBlank()||it==s.userId}){val p=o.optString("projectId");val id=o.optString("accountId");if(p.isNotBlank()&&id.isNotBlank())out[p]=id}}

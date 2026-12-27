@@ -317,6 +317,16 @@ enum QizhiAPI {
                             fields: authFields(s) + [("snCode", sn), ("orderNo", order)]))
     }
 
+    /// 查询订单结算结果；true=仍未结算预扣，false=已结算/其他，nil=网络或接口异常。
+    static func unsettledPreDeduct(_ s: QzSession, sn: String, order: String) -> Bool? {
+        if order.isEmpty { return false }
+        let r = consumeResult(s, sn: sn, order: order)
+        guard r.ok, let d = r.data else { return nil }
+        guard let consume = (d["consumeMoney"] as? NSNumber)?.doubleValue,
+              let pre = (d["preDeductMoney"] as? NSNumber)?.doubleValue,
+              let after = (d["preDeductMoneyAfter"] as? NSNumber)?.doubleValue else { return false }
+        return consume == 0 && pre > 0 && after == pre
+    }
     static func consumeResult(_ s: QzSession, sn: String, order: String) -> QzApiResult {
         parseResult(request(path: "/order/consumeOrder/result/query", method: "POST",
                             fields: authFields(s) + [("snCode", sn), ("orderNo", order)]))
