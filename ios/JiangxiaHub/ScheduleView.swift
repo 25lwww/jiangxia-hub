@@ -357,7 +357,7 @@ struct ScheduleView: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: 16, height: 16)
-                    .background(Color(hex: 0xB24F5F))
+                    .background(Color(hex: 0x1D4E89))
                     .clipShape(Circle())
                     .padding(3)
                     .frame(maxWidth: .infinity, alignment: .trailing)

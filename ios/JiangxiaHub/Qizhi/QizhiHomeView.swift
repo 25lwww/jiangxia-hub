@@ -28,6 +28,7 @@ struct QizhiHomeView: View {
     @State private var keepScreen = false
     @State private var countdownMinutes = 0
     @State private var bills: [QzBill] = []
+    @State private var showBills = false
     @State private var billMonth = HubDate.monthStart(Date())
     @State private var found: [QzFoundDevice] = []
     @State private var devices: [QzWaterDevice] = []
@@ -51,7 +52,7 @@ struct QizhiHomeView: View {
                 } else {
                     accountCard
                     if !found.isEmpty { foundCard }
-                    billsCard
+                    if showBills { billsCard }
                     ForEach(devices.filter { d in !found.contains(where: { $0.id.uuidString == d.peripheralId }) }, id: \.mac) { device in deviceCard(device) }
                 }
 
@@ -398,6 +399,7 @@ struct QizhiHomeView: View {
     }
 
     private func refreshBills() {
+        showBills = true
         guard let s = session else { return }
         let month = monthTitle(billMonth)
         busy = true
@@ -560,6 +562,7 @@ struct QizhiHomeView: View {
     private func clearPage() {
         found = []
         bills = []
+        showBills = false
         billMonth = HubDate.monthStart(Date())
         expandedFound = nil
         devices.removeAll { !$0.favourite && $0.activeOrder.isEmpty }

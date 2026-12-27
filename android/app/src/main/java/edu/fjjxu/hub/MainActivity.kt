@@ -520,7 +520,7 @@ class MainActivity:HapticActivity(){
            }
           }
          }
-         if(overlap)Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(CircleShape).background(Color(0xFFB24F5F)),contentAlignment=Alignment.Center){
+         if(overlap)Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(CircleShape).background(Color(0xFF1D4E89)),contentAlignment=Alignment.Center){
           Text("${block.size}",style=TextStyle(fontSize=9.sp,lineHeight=9.sp,fontWeight=FontWeight.Bold,color=Color.White,textAlign=TextAlign.Center,platformStyle=PlatformTextStyle(includeFontPadding=false)),textAlign=TextAlign.Center,modifier=Modifier.align(Alignment.Center))
          }
         }
