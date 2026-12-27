@@ -9,7 +9,7 @@ enum HubTimes {
         "19:00-19:45", "19:50-20:30", "20:35-21:15"
     ]
     static let weekNames = ["一", "二", "三", "四", "五", "六", "日"]
-    static let colorNames = ["薰衣草", "雾蓝", "暖黄", "薄荷", "莓粉", "杏橙", "湖青", "雾灰", "藕紫", "青柠", "海盐"]
+    static let colorNames = ["薰衣草", "雾蓝", "暖黄", "薄荷", "莓粉", "杏橙", "湖青", "雾灰", "可可棕", "青柠", "珊瑚粉", "樱花粉", "榛果棕"]
 
     static func index(_ period: Int) -> Int { max(0, min(all.count - 1, period - 1)) }
 
@@ -312,7 +312,7 @@ struct Plan: Codable, Equatable {
     init(terms: [Term] = [Term()], activeTerm: String = "", enabled: Bool = true, strong: Bool = false,
          start: Bool = true, end: Bool = true, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
          theme: Int = 0, haptic: Bool = false, full: Bool = false, showOtherWeeks: Bool = false,
-         commonServices: [String] = ["趣智校园", "快递取件", "乐校通"],
+         commonServices: [String] = ["趣智校园", "快递取件", "乐校通", "宿舍电量查询"],
          homeGuides: [String] = ["map_1"], summary: Bool = true, summaryTime: String = "21:00") {
         self.terms = terms
         self.activeTerm = activeTerm
@@ -362,7 +362,7 @@ struct Plan: Codable, Equatable {
         haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? false
         full = try c.decodeIfPresent(Bool.self, forKey: .full) ?? false
         showOtherWeeks = try c.decodeIfPresent(Bool.self, forKey: .showOtherWeeks) ?? false
-        commonServices = try c.decodeIfPresent([String].self, forKey: .commonServices) ?? ["趣智校园", "快递取件", "乐校通"]
+        commonServices = try c.decodeIfPresent([String].self, forKey: .commonServices) ?? ["趣智校园", "快递取件", "乐校通", "宿舍电量查询"]
         homeGuides = try c.decodeIfPresent([String].self, forKey: .homeGuides) ?? ["map_1"]
         summary = try c.decodeIfPresent(Bool.self, forKey: .summary) ?? true
         summaryTime = try c.decodeIfPresent(String.self, forKey: .summaryTime) ?? "21:00"

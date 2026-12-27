@@ -52,12 +52,13 @@ fun hubColors(dark:Boolean):HubColors=if(dark)HubColors(
     Text(title,modifier=modifier.padding(start=4.dp,top=2.dp,bottom=8.dp),fontSize=13.sp,fontWeight=FontWeight.Bold,color=colors.accent)
 }
 
-@Composable fun HubWeatherMini(weather:HubWeather?,loading:Boolean,colors:HubColors,haze:HazeState,modifier:Modifier=Modifier){
-    HubGlassCard(colors,modifier.hazeEffect(haze,HazeStyle(backgroundColor=colors.surface.copy(alpha=if(colors.dark)0.30f else 0.20f),blurRadius=16.dp,tints=emptyList())),radius=18){
+@Composable fun HubWeatherMini(weather:HubWeather?,loading:Boolean,colors:HubColors,haze:HazeState,modifier:Modifier=Modifier,onClick:()->Unit={}){
+    HubGlassCard(colors,modifier.hazeEffect(haze,HazeStyle(backgroundColor=colors.surface.copy(alpha=if(colors.dark)0.30f else 0.20f),blurRadius=16.dp,tints=emptyList())),radius=18,onClick=onClick){
         Row(Modifier.padding(horizontal=10.dp,vertical=8.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
             Text(if(weather==null)"☁" else when(weather.code){0->"☀";1,2->"⛅";45,48->"☁";else->"🌧"},fontSize=18.sp)
             Spacer(Modifier.width(4.dp))
-            Text(if(weather!=null)String.format(java.util.Locale.US,"%.0f°",weather.temperature) else if(loading)"…" else "--",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=colors.fg)
+            val t=weather?.let{ if(kotlin.math.abs(it.temperature)<0.05)0.0 else it.temperature }
+            Text(if(weather!=null)String.format(java.util.Locale.US,"%.0f°",t) else if(loading)"…" else "--",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=colors.fg)
         }
     }
 }

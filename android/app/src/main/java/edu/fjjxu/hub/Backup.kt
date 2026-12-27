@@ -38,6 +38,9 @@ private val BACKUP_PARTS = listOf(
     BackupPart("qizhi", "趣智校园", "常用设备收藏"),
     BackupPart("pickup", "快递取件数据", "待取件码、备注、已取记录与保留天数（不含平台登录凭证）"),
     BackupPart("xuexitong", "学习通数据", "学习通通知/作业缓存、已读与归档记录（不含登录 Cookie）"),
+    BackupPart("zhiyuanhui", "志愿汇", "志愿汇登录会话与个人资料读取状态"),
+    BackupPart("dormpower", "宿舍电量查询", "房间绑定、当前电量、历史曲线、定时查询与低电预警设置"),
+    BackupPart("jwxtsync", "课表定期更新", "自动更新开关、间隔与上次更新记录"),
     BackupPart("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页 Cookie、快递平台账号凭证、学习通登录 Cookie。极敏感，默认不勾选")
 )
 
@@ -117,6 +120,21 @@ private fun restorePickupData(c: Context, payload: JSONObject, overwrite: Boolea
 
 private fun restoreXuexitongData(c: Context, payload: JSONObject, overwrite: Boolean) {
     payload.optJSONObject("xuexitongData")?.let { XtStore.importBackup(c, it, overwrite) }
+}
+
+private fun restoreZhiyuanhuiData(c: Context, payload: JSONObject) {
+    payload.optJSONObject("zhiyuanhuiSession")?.let { o ->
+        val s = ZhiyuanhuiApi.Session(o.optString("authorization"), o.optString("userId"), o.optString("platformId", "3"), o.optString("username"))
+        if (s.authorization.isNotBlank() && s.userId.isNotBlank()) runCatching { ZhiyuanhuiStore.save(c, s) }
+    }
+}
+
+private fun restoreDormPowerData(c: Context, payload: JSONObject, overwrite: Boolean) {
+    payload.optJSONObject("dormpowerData")?.let { DormPowerStore.importBackup(c, it, overwrite) }
+}
+
+private fun restoreJwxtSyncData(c: Context, payload: JSONObject) {
+    payload.optJSONObject("jwxtSyncData")?.let { JwxtSync.importBackup(c, it) }
 }
 
 private val SETTING_KEYS = listOf(
@@ -219,6 +237,18 @@ private fun buildPayload(c: Context, p: Plan, parts: Set<String>): JSONObject {
     }
     if ("xuexitong" in parts) {
         payload.put("xuexitongData", XtStore.exportBackup(c))
+    }
+    if ("zhiyuanhui" in parts) {
+        ZhiyuanhuiStore.load(c)?.let { z ->
+            payload.put("zhiyuanhuiSession", JSONObject().put("authorization", z.authorization)
+                .put("userId", z.userId).put("platformId", z.platformId).put("username", z.username))
+        }
+    }
+    if ("dormpower" in parts) {
+        payload.put("dormpowerData", DormPowerStore.exportBackup(c))
+    }
+    if ("jwxtsync" in parts) {
+        payload.put("jwxtSyncData", JwxtSync.exportBackup(c))
     }
     if ("credentials" in parts) {
         QizhiClient.saved(c)?.let { s ->
@@ -461,6 +491,9 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                         restoreCredentials(c, payload)
                         restorePickupData(c, payload, true)
                         restoreXuexitongData(c, payload, true)
+                        restoreZhiyuanhuiData(c, payload)
+                        restoreDormPowerData(c, payload, true)
+                        restoreJwxtSyncData(c, payload)
                         restoreQizhiFavorites(c, payload, true)
                         pendingPayload = null
                         message = "导入完成（覆盖）"
@@ -470,6 +503,9 @@ fun BackupPanel(p: Plan, fg: androidx.compose.ui.graphics.Color, secondary: andr
                         restoreCredentials(c, payload)
                         restorePickupData(c, payload, false)
                         restoreXuexitongData(c, payload, false)
+                        restoreZhiyuanhuiData(c, payload)
+                        restoreDormPowerData(c, payload, false)
+                        restoreJwxtSyncData(c, payload)
                         restoreQizhiFavorites(c, payload, false)
                         pendingPayload = null
                         message = "导入完成（合并）"

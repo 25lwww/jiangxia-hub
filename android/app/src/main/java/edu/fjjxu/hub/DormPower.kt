@@ -176,6 +176,32 @@ object DormPowerStore {
         for(i in 0 until arr.length()){val o=arr.optJSONObject(i)?:continue;out.add(o.optLong("at") to o.optDouble("odd"))}
         return out
     }
+    fun exportBackup(c:Context):JSONObject{
+        val o=JSONObject().put("account",account(c)).put("schoolCode",schoolCode(c)).put("roomName",roomName(c))
+            .put("roomVerify",roomVerify(c)).put("enabled",enabled(c)).put("intervalHours",intervalHours(c))
+            .put("threshold",threshold(c)).put("lastAlert",lastAlertAt(c))
+        cachedReading(c)?.let{o.put("reading",readingToJson(it))}
+        val arr=JSONArray();for((t,v) in history(c))arr.put(JSONObject().put("at",t).put("odd",v));o.put("history",arr)
+        return o
+    }
+    fun importBackup(c:Context,o:JSONObject,overwrite:Boolean){
+        val ed=p(c).edit()
+        if(overwrite)ed.clear()
+        ed.putString(K_ACCOUNT,o.optString("account",account(c)))
+        ed.putString(K_SCHOOL,o.optString("schoolCode",schoolCode(c)))
+        ed.putString(K_ROOM_NAME,o.optString("roomName",if(overwrite)"" else roomName(c)))
+        ed.putString(K_ROOM_VERIFY,o.optString("roomVerify",if(overwrite)"" else roomVerify(c)))
+        ed.putBoolean(K_ENABLED,o.optBoolean("enabled",enabled(c)))
+        ed.putInt(K_INTERVAL,o.optInt("intervalHours",intervalHours(c)).coerceIn(1,24))
+        ed.putFloat(K_THRESHOLD,o.optDouble("threshold",threshold(c)).toFloat())
+        ed.putLong(K_LAST_ALERT,o.optLong("lastAlert",lastAlertAt(c)))
+        o.optJSONObject("reading")?.let{ed.putString(K_READING,it.toString())}
+        o.optJSONArray("history")?.let{arr->
+            val out=JSONArray();for(i in 0 until arr.length()){val x=arr.optJSONObject(i)?:continue;out.put(JSONObject().put("at",x.optLong("at")).put("odd",x.optDouble("odd")))}
+            ed.putString(K_HISTORY,out.toString())
+        }
+        ed.apply()
+    }
 }
 
 object DormPowerMath {

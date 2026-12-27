@@ -624,12 +624,19 @@ class MainActivity:HapticActivity(){
  var studyDetailIsHw by remember{mutableStateOf(true)}
  var studyLoading by remember{mutableStateOf(false)}
  var studyStatus by remember{mutableStateOf("")}
+ val homeUi=ctx.getSharedPreferences("home_ui",0)
  var weather by remember{mutableStateOf(WeatherRepository.cached(ctx))}
  var weatherLoading by remember{mutableStateOf(false)}
- var noticesOpen by remember{mutableStateOf(true)}
- var guidesOpen by remember{mutableStateOf(true)}
+ var noticesOpen by remember{mutableStateOf(homeUi.getBoolean("notices_open",true))}
+ var guidesOpen by remember{mutableStateOf(homeUi.getBoolean("guides_open",true))}
+ val weatherScope=rememberCoroutineScope()
+ fun refreshWeather(){
+  if(weatherLoading)return
+  weatherLoading=true
+  weatherScope.launch{WeatherRepository.fetch(ctx)?.let{weather=it};weatherLoading=false}
+ }
  val hc=hubColors(fg.luminance()>0.5f)
- LaunchedEffect(Unit){ weatherLoading=true; WeatherRepository.fetch(ctx)?.let{weather=it}; weatherLoading=false }
+ LaunchedEffect(Unit){ refreshWeather() }
  var undoNoticeId by remember{mutableStateOf<String?>(null)}
  var undoNoticeTitle by remember{mutableStateOf("")}
  var undoMarkRead by remember{mutableStateOf(false)}
@@ -665,7 +672,7 @@ class MainActivity:HapticActivity(){
    Spacer(Modifier.height(17.dp));Text(quote.ifBlank{"你好，今天也顺利"},fontSize=14.sp,color=secondary,maxLines=2)
    Row(Modifier.fillMaxWidth().padding(top=4.dp),verticalAlignment=Alignment.CenterVertically){
     Text("${date.monthValue}月${date.dayOfMonth}日 · 星期${weekNames[date.dayOfWeek.value-1]}",fontSize=23.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.weight(1f))
-    Spacer(Modifier.width(10.dp));HubWeatherMini(weather,weatherLoading,hc,haze)
+    Spacer(Modifier.width(10.dp));HubWeatherMini(weather,weatherLoading,hc,haze,onClick={refreshWeather()})
    }
   Spacer(Modifier.height(16.dp));SectionHeader("今日课程",fg,"查看课表"){onOpen("课表")}
   val today=plan.on(date);val nowTime=java.time.LocalTime.now()
@@ -683,7 +690,7 @@ class MainActivity:HapticActivity(){
      repeat(3-row.size){Spacer(Modifier.weight(1f))}
     }
    }
-  Spacer(Modifier.height(22.dp));HubExpandableHeader("学习通知",noticesOpen,{noticesOpen=!noticesOpen},hc,if(loggedIn)"管理" else "登录"){ if(loggedIn){manageShowAll=false;showManage=true} else onOpenLearning() }
+  Spacer(Modifier.height(22.dp));HubExpandableHeader("学习通知",noticesOpen,{noticesOpen=!noticesOpen;homeUi.edit().putBoolean("notices_open",noticesOpen).apply()},hc,if(loggedIn)"管理" else "登录"){ if(loggedIn){manageShowAll=false;showManage=true} else onOpenLearning() }
   if(noticesOpen){
   if(studyLoading)Text("同步中…",fontSize=11.sp,color=secondary)
   val homeHw=notices.filter{(it.category=="作业"||it.category=="考试") && it.id !in archived}
@@ -693,7 +700,7 @@ class MainActivity:HapticActivity(){
   val homeInbox=notices.filter{it.id !in readIds && it.id !in archived}
   StudyRow(listOf("收","件","箱"),homeInbox,surface,fg,secondary){studyDetail=it;studyDetailIsHw=false}
   }
-  Spacer(Modifier.height(22.dp));HubExpandableHeader("必备指南",guidesOpen,{guidesOpen=!guidesOpen},hc,"管理"){onManageGuides()}
+  Spacer(Modifier.height(22.dp));HubExpandableHeader("必备指南",guidesOpen,{guidesOpen=!guidesOpen;homeUi.edit().putBoolean("guides_open",guidesOpen).apply()},hc,"管理"){onManageGuides()}
   if(guidesOpen){
   val homeGuides=plan.homeGuides.mapNotNull{Guides.byId(it)}
   if(homeGuides.isEmpty())Text("暂无展示图片，点击右上角「管理」添加",fontSize=12.sp,color=secondary,modifier=Modifier.padding(vertical=6.dp))

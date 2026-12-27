@@ -42,6 +42,17 @@ enum JwxtSyncIOS {
         d.set(min(max(days, 1), 30), forKey: kDays)
         HubBackground.scheduleNextRefresh()
     }
+    static func exportBackup() -> [String: Any] {
+        return ["autoEnabled": enabled, "intervalDays": intervalDays, "manualMigrated": manualMigrated,
+                "lastHash": lastHash, "lastResult": lastResult, "lastTime": lastTime]
+    }
+    static func importBackup(_ o: [String: Any]) {
+        setAuto(enabled: (o["autoEnabled"] as? Bool) ?? enabled, days: (o["intervalDays"] as? Int) ?? intervalDays)
+        if let v = o["manualMigrated"] as? Bool { d.set(v, forKey: kMigrated) }
+        if let v = o["lastHash"] as? String { d.set(v, forKey: kLastHash) }
+        if let v = o["lastResult"] as? String { d.set(v, forKey: kLastResult) }
+        if let v = o["lastTime"] as? Double { d.set(v, forKey: kLastTime) }
+    }
 
     private static func hash(_ lessons: [Lesson]) -> String {
         let text = lessons.sorted { a, b in

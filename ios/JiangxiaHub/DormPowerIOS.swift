@@ -171,6 +171,34 @@ enum DormPowerStoreIOS {
         guard let odd = odd, !roomVerify.isEmpty else { return nil }
         return DormReading(roomName: roomName, roomVerify: roomVerify, odd: odd, at: at)
     }
+    static func exportBackup() -> [String: Any] {
+        var o: [String: Any] = ["roomName": roomName, "roomVerify": roomVerify, "enabled": enabled,
+                                "intervalHours": intervalHours, "threshold": threshold,
+                                "lastAlert": lastAlert, "history": history().map { ["at": $0.0, "odd": $0.1] as [String: Any] }]
+        if let odd = odd, at > 0 { o["reading"] = ["roomName": roomName, "roomVerify": roomVerify, "odd": odd, "at": at] as [String: Any] }
+        return o
+    }
+    static func importBackup(_ o: [String: Any], overwrite: Bool) {
+        if overwrite {
+            ["dorm_room_name", "dorm_room_verify", "dorm_odd", "dorm_at", "dorm_history", "dorm_last_alert", "dorm_enabled", "dorm_interval", "dorm_threshold"].forEach { d.removeObject(forKey: $0) }
+        }
+        if let v = o["roomName"] as? String { d.set(v, forKey: "dorm_room_name") }
+        if let v = o["roomVerify"] as? String { d.set(v, forKey: "dorm_room_verify") }
+        if let v = o["enabled"] as? Bool { d.set(v, forKey: "dorm_enabled") }
+        if let v = o["intervalHours"] as? Int { d.set(min(max(v, 1), 24), forKey: "dorm_interval") }
+        if let v = o["threshold"] as? Double { d.set(v, forKey: "dorm_threshold") }
+        if let v = o["lastAlert"] as? Double { d.set(v, forKey: "dorm_last_alert") }
+        if let r = o["reading"] as? [String: Any], let odd = r["odd"] as? Double {
+            d.set(odd, forKey: "dorm_odd"); d.set((r["at"] as? Double) ?? 0, forKey: "dorm_at")
+        }
+        if let h = o["history"] as? [[String: Any]] {
+            let arr = h.compactMap { x -> [String: Any]? in
+                guard let at = x["at"] as? Double, let odd = x["odd"] as? Double else { return nil }
+                return ["at": at, "odd": odd]
+            }
+            d.set(arr, forKey: "dorm_history")
+        }
+    }
 }
 
 enum DormPowerMathIOS {

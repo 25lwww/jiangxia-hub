@@ -24,7 +24,7 @@ enum HitokotoClient {
     }
 }
 
-let hubAllServices = ["趣智校园", "快递取件", "乐校通", "宿舍购电", "故障报修", "教务系统", "网上办事大厅", "第二课堂", "必备指南", "学生缴费", "学校官网"]
+let hubAllServices = ["趣智校园", "快递取件", "乐校通", "宿舍电量查询", "成绩查询", "考试安排", "查看学分", "志愿汇", "教务系统", "网上办事大厅", "智子校园", "第二课堂", "必备指南", "学生缴费", "宿舍购电", "故障报修"]
 
 struct QuickServiceEditorView: View {
     let current: [String]
@@ -105,6 +105,9 @@ struct HomeView: View {
     @State private var xtManageAll = false
     @State private var xtUndoId: String?
     @State private var xtUndoTitle = ""
+    @StateObject private var weather = WeatherIOSStore()
+    @AppStorage("home_xt_expanded") private var xtExpanded = true
+    @AppStorage("home_guide_expanded") private var guideExpanded = true
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
@@ -124,9 +127,23 @@ struct HomeView: View {
                         .font(.system(size: 14))
                         .foregroundColor(palette.secondary)
                         .lineLimit(2)
-                    Text("\(month)月\(dayOfMonth)日 · 星期\(HubTimes.weekNames[weekday - 1])")
-                        .font(.system(size: 23, weight: .bold))
-                        .foregroundColor(palette.fg)
+                    HStack(alignment: .center, spacing: 10) {
+                        Text("\(month)月\(dayOfMonth)日 · 星期\(HubTimes.weekNames[weekday - 1])")
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundColor(palette.fg)
+                        Spacer(minLength: 0)
+                        Button(action: { weather.refresh() }) {
+                            if let w = weather.info {
+                                Text("\(w.icon) \(String(format: "%.0f", w.temperature))°")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(palette.fg)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(palette.surface).cornerRadius(14)
+                            } else {
+                                Text("--").font(.system(size: 14, weight: .semibold)).foregroundColor(palette.secondary)
+                            }
+                        }.buttonStyle(PlainButtonStyle())
+                    }
                 }
                 .padding(.top, 17)
                 .padding(.bottom, 16)
@@ -188,6 +205,10 @@ struct HomeView: View {
                 SectionHeader(title: "学习通知", action: xt.loggedIn ? "管理" : "登录", onAction: {
                     if xt.loggedIn { xtManageAll = false; showXtManage = true } else { showXtLogin = true }
                 }, palette: palette)
+                Button(xtExpanded ? "收起学习通知" : "展开学习通知") { xtExpanded.toggle() }
+                    .font(.system(size: 12)).foregroundColor(palette.accent)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if xtExpanded {
                 if let u = xtUndoId {
                     HStack {
                         Text("已归档：\(xtUndoTitle)").font(.system(size: 12)).foregroundColor(palette.fg).lineLimit(1)
@@ -205,17 +226,23 @@ struct HomeView: View {
                 let inboxList = xt.notices.filter { !xt.readIds.contains($0.id) && !xt.archivedIds.contains($0.id) }
                 XtRowIOS(label: ["收", "件", "箱"], items: inboxList, palette: palette) { n in xtDetail = n; xtDetailIsHw = false }
 
-                SectionHeader(title: "必备指南", action: "管理", onAction: { showGuidePicker = true }, palette: palette)
-                let homeGuides = plan.homeGuides.compactMap { GuideCatalog.byId($0) }
-                if homeGuides.isEmpty {
-                    Text("暂无展示图片，点击右上角「管理」添加")
-                        .font(.system(size: 12))
-                        .foregroundColor(palette.secondary)
-                        .padding(.vertical, 6)
                 }
-                ForEach(homeGuides) { img in
-                    GuideCard(image: img, palette: palette) { zoomImage = img }
-                        .padding(.bottom, 10)
+                SectionHeader(title: "必备指南", action: "管理", onAction: { showGuidePicker = true }, palette: palette)
+                Button(guideExpanded ? "收起必备指南" : "展开必备指南") { guideExpanded.toggle() }
+                    .font(.system(size: 12)).foregroundColor(palette.accent)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if guideExpanded {
+                    let homeGuides = plan.homeGuides.compactMap { GuideCatalog.byId($0) }
+                    if homeGuides.isEmpty {
+                        Text("暂无展示图片，点击右上角「管理」添加")
+                            .font(.system(size: 12))
+                            .foregroundColor(palette.secondary)
+                            .padding(.vertical, 6)
+                    }
+                    ForEach(homeGuides) { img in
+                        GuideCard(image: img, palette: palette) { zoomImage = img }
+                            .padding(.bottom, 10)
+                    }
                 }
 
                 Spacer().frame(height: 22)
@@ -226,6 +253,7 @@ struct HomeView: View {
         .background(palette.bg.ignoresSafeArea())
         .navigationBarHidden(true)
         .onAppear {
+            weather.load()
             HitokotoClient.fetch { text in
                 if let text = text { quote = text }
             }

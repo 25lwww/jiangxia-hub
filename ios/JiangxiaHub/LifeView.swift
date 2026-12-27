@@ -85,31 +85,25 @@ struct LifeView: View {
     @EnvironmentObject var router: HubRouter
     @Environment(\.colorScheme) private var scheme
 
-    private let items: [(String, String)] = [
-        ("趣智校园", "公寓洗澡/1~15号楼"),
-        ("乐校通", "智能水控/16~27号楼"),
-        ("快递取件", "取件 / 身份码"),
-        ("志愿汇", "活动 · 签到 · 工时"),
-        ("成绩查询", "教务成绩"),
-        ("考试安排", "教务考试"),
-        ("查看学分", "公选课 / 模块学分"),
-        ("宿舍电量查询", "低电预警"),
-        ("教务系统", "选课/查询/教评"),
-        ("网上办事大厅", "图书检索/校园卡"),
-        ("学生缴费", "本科生缴费入口"),
-        ("必备指南", "地图 / 校历"),
-        ("智子校园", "二课/购电/充电桩"),
-        ("学校官网", "福建江夏学院")
+    private let groups: [(String, [(String, String)])] = [
+        ("学习教务", [("成绩查询", "教务成绩"), ("考试安排", "教务考试"), ("查看学分", "公选课 / 模块学分"), ("教务系统", "选课/查询/教评")]),
+        ("校园服务", [("志愿汇", "活动 · 签到 · 工时"), ("网上办事大厅", "图书检索/校园卡"), ("学生缴费", "本科生缴费入口"), ("必备指南", "地图 / 校历"), ("智子校园", "二课/购电/充电桩")]),
+        ("生活工具", [("趣智校园", "公寓洗澡/1~15号楼"), ("乐校通", "智能水控/16~27号楼"), ("快递取件", "取件 / 身份码"), ("宿舍电量查询", "低电预警")])
     ]
 
     var body: some View {
         let palette = HubPalette.resolve(theme: store.plan.theme, scheme: scheme)
         ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
-                ForEach(items, id: \.0) { item in
-                    LifeTile(name: item.0, subtitle: item.1, palette: palette,
-                             onTap: { router.open(item.0) },
-                             onLongPress: item.0 == "乐校通" ? { router.sheet = .lexSettings } : nil)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(groups, id: \.0) { group in
+                    Text(group.0).font(.system(size: 15, weight: .semibold)).foregroundColor(palette.secondary)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+                        ForEach(group.1, id: \.0) { item in
+                            LifeTile(name: item.0, subtitle: item.1, palette: palette,
+                                     onTap: { router.open(item.0) },
+                                     onLongPress: item.0 == "乐校通" ? { router.sheet = .lexSettings } : nil)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 18)

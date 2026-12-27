@@ -51,7 +51,6 @@ struct QizhiHomeView: View {
                 } else {
                     accountCard
                     if !found.isEmpty { foundCard }
-                    if !bills.isEmpty { billsCard }
                     ForEach(devices.filter { d in !found.contains(where: { $0.id.uuidString == d.peripheralId }) }, id: \.mac) { device in deviceCard(device) }
                 }
 
@@ -154,7 +153,7 @@ struct QizhiHomeView: View {
                 }
             }
             HStack(spacing: 12) {
-                Button("读取历史账单") { refreshBills() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
+                NavigationLink(destination: QizhiBillsView()) { Text("查看账单") }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
                 Button("刷新常用") { restoreFavorites() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
                 Button("清空") { clearPage() }.font(.system(size: 13)).foregroundColor(.red).disabled(busy)
             }

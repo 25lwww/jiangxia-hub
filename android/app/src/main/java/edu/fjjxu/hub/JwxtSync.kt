@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import org.json.JSONObject
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
@@ -55,6 +56,19 @@ object JwxtSync {
         wm.enqueueUniquePeriodicWork(WORK_NAME,ExistingPeriodicWorkPolicy.UPDATE,req)
     }
 
+    fun exportBackup(c:Context):JSONObject{
+        val s=sp(c);val o=JSONObject().put("autoEnabled",enabled(c)).put("intervalDays",intervalDays(c))
+            .put("lastHash",lastHash(c)).put("lastResult",lastResult(c)).put("lastTime",s.getLong(KEY_LAST_TIME,0L))
+            .put("manualMigrated",manualMigrated(c))
+        return o
+    }
+    fun importBackup(c:Context,o:JSONObject){
+        setAuto(c,o.optBoolean("autoEnabled",enabled(c)),o.optInt("intervalDays",intervalDays(c)).coerceIn(1,30))
+        val s=sp(c);s.edit().putString(KEY_LAST_HASH,o.optString("lastHash",lastHash(c)))
+            .putString(KEY_LAST_RESULT,o.optString("lastResult",lastResult(c)))
+            .putLong(KEY_LAST_TIME,o.optLong("lastTime",s.getLong(KEY_LAST_TIME,0L)))
+            .putBoolean(KEY_MANUAL_MIGRATED,o.optBoolean("manualMigrated",manualMigrated(c))).apply()
+    }
     fun notify(c:Context,title:String,text:String){
         runCatching{
             val nm=c.getSystemService(NotificationManager::class.java)
