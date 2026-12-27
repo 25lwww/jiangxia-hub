@@ -51,6 +51,7 @@ struct LifeTile: View {
     var onLongPress: (() -> Void)? = nil
 
     var body: some View {
+        Button(action: onTap) {
         HStack(spacing: 9) {
             Image(systemName: serviceSymbol(name))
                 .font(.system(size: 19))
@@ -75,7 +76,8 @@ struct LifeTile: View {
         .overlay(RoundedRectangle(cornerRadius: 20).fill(lifeTone(name).opacity(0.10)))
         .cornerRadius(20)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+        }
+        .buttonStyle(PlainButtonStyle())
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in onLongPress?() })
     }
 }

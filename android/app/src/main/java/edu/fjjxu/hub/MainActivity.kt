@@ -1097,11 +1097,11 @@ internal fun serviceIcon(service:String)=when(service){
 }
 
 private const val UPDATE_APK_NAME="jiangxia-hub-update.apk"
-private fun canInstallUpdates(activity:Activity):Boolean=Build.VERSION.SDK_INT<26||activity.packageManager.canRequestPackageInstalls()
-private fun requestInstallPermission(activity:Activity){
+internal fun canInstallUpdates(activity:Activity):Boolean=Build.VERSION.SDK_INT<26||activity.packageManager.canRequestPackageInstalls()
+internal fun requestInstallPermission(activity:Activity){
  runCatching{activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${activity.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
 }
-private fun startUpdateDownload(activity:Activity,url:String):Long=runCatching{
+internal fun startUpdateDownload(activity:Activity,url:String):Long=runCatching{
  val dm=activity.getSystemService(DownloadManager::class.java)
  val req=DownloadManager.Request(Uri.parse(url))
   .setTitle("江夏校园通更新")
@@ -1110,11 +1110,11 @@ private fun startUpdateDownload(activity:Activity,url:String):Long=runCatching{
   .setDestinationInExternalFilesDir(activity,Environment.DIRECTORY_DOWNLOADS,UPDATE_APK_NAME)
  dm.enqueue(req)
 }.getOrElse{Toast.makeText(activity,"开始下载失败：${it.message}",Toast.LENGTH_SHORT).show();-1L}
-private fun downloadStatus(activity:Activity,id:Long):Int=runCatching{
+internal fun downloadStatus(activity:Activity,id:Long):Int=runCatching{
  val dm=activity.getSystemService(DownloadManager::class.java)
  dm.query(DownloadManager.Query().setFilterById(id)).use{cur->if(cur.moveToFirst())cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else -1}
 }.getOrDefault(-1)
-private fun installDownloadedUpdate(activity:Activity):Boolean{
+internal fun installDownloadedUpdate(activity:Activity):Boolean{
  if(!canInstallUpdates(activity)){requestInstallPermission(activity);return false}
  val file=File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),UPDATE_APK_NAME)
  if(!file.exists())return false

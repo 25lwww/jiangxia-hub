@@ -51,6 +51,7 @@ struct QizhiHomeView: View {
                 } else {
                     accountCard
                     if !found.isEmpty { foundCard }
+                    billsCard
                     ForEach(devices.filter { d in !found.contains(where: { $0.id.uuidString == d.peripheralId }) }, id: \.mac) { device in deviceCard(device) }
                 }
 
@@ -119,6 +120,8 @@ struct QizhiHomeView: View {
                 Button(scanning ? "正在扫描…" : "扫描附近热水器") { scan() }
                     .font(.system(size: 13))
                     .foregroundColor(palette.accent)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(palette.accent.opacity(0.12)).cornerRadius(13)
                     .disabled(busy || scanning)
                 Button(wallet.isEmpty ? "读取余额" : "余额 ¥\(wallet)") { refreshWallet() }
                     .font(.system(size: 13))
@@ -153,7 +156,7 @@ struct QizhiHomeView: View {
                 }
             }
             HStack(spacing: 12) {
-                NavigationLink(destination: QizhiBillsView()) { Text("查看账单") }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
+                Button("查看历史账单") { refreshBills() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
                 Button("刷新常用") { restoreFavorites() }.font(.system(size: 13)).foregroundColor(palette.accent).disabled(busy)
                 Button("清空") { clearPage() }.font(.system(size: 13)).foregroundColor(.red).disabled(busy)
             }
@@ -231,6 +234,9 @@ struct QizhiHomeView: View {
                 Button("›") { billMonth = HubDate.monthStart(HubDate.add(billMonth, days: 32)); refreshBills() }
                     .foregroundColor(palette.accent)
             }
+            if bills.isEmpty {
+                Text("该月无消费账单").font(.system(size: 12)).foregroundColor(palette.secondary).frame(maxWidth: .infinity).padding(.vertical, 10)
+            }
             ForEach(bills.prefix(20).indices, id: \.self) { i in
                 let b = bills[i]
                 HStack {
@@ -281,10 +287,16 @@ struct QizhiHomeView: View {
                 Text("用水中 · \(Int(elapsed) / 60)分\(Int(elapsed) % 60)秒")
                     .font(.system(size: 13)).foregroundColor(Color(hex: 0x4C9875))
                 Button(busy ? "正在复核…" : "结束用水") { stopUsage(device) }
-                    .font(.system(size: 14, weight: .medium)).foregroundColor(palette.accent).disabled(busy)
+                    .font(.system(size: 14, weight: .medium)).foregroundColor(palette.accent)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(palette.accent.opacity(0.12)).cornerRadius(13)
+                    .disabled(busy)
             } else {
                 Button(busy ? "处理中…" : "开始用水") { startUsage(device) }
-                    .font(.system(size: 14, weight: .medium)).foregroundColor(palette.accent).disabled(busy)
+                    .font(.system(size: 14, weight: .medium)).foregroundColor(palette.accent)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(palette.accent.opacity(0.12)).cornerRadius(13)
+                    .disabled(busy)
             }
         }
         .padding(15)
@@ -548,6 +560,7 @@ struct QizhiHomeView: View {
     private func clearPage() {
         found = []
         bills = []
+        billMonth = HubDate.monthStart(Date())
         expandedFound = nil
         devices.removeAll { !$0.favourite && $0.activeOrder.isEmpty }
         if let active = devices.first(where: { !$0.activeOrder.isEmpty && $0.owner }) {

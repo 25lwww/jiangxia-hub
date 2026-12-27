@@ -2,6 +2,7 @@ package edu.fjjxu.hub
 
 import android.Manifest
 import android.app.Activity
+import android.app.DownloadManager
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 
 /** 我的页三个跳转板块共用的页面：权限设置 / 关于与开源致谢 / 声明与隐私边界 */
 class HubInfoActivity : HapticActivity() {
@@ -67,8 +69,24 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
     var updatePrompt by remember { mutableStateOf<UpdateInfo?>(null) }
     val activity = ctx as? Activity
 
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFF8FC2FF), secondary = Color(0xFFB6C3E0), background = bg, surface = surface, onBackground = fg, onSurface = fg)
-    else lightColorScheme(primary = accent, secondary = Color(0xFF6483DC), background = bg, surface = surface, onBackground = fg, onSurface = fg)
+    val scheme = (if (dark) darkColorScheme(primary = Color(0xFF8FC2FF), secondary = Color(0xFFB6C3E0), background = bg, surface = surface, onBackground = fg, onSurface = fg)
+    else lightColorScheme(primary = accent, secondary = Color(0xFF6483DC), background = bg, surface = surface, onBackground = fg, onSurface = fg)).hubSurfaces(dark)
+    var updateDownloadId by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(updateDownloadId) {
+        val id = updateDownloadId
+        if (id < 0) return@LaunchedEffect
+        while (true) {
+            delay(700)
+            when (downloadStatus(activity ?: return@LaunchedEffect, id)) {
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    updateDownloadId = -1L
+                    android.widget.Toast.makeText(activity, if (installDownloadedUpdate(activity ?: return@LaunchedEffect)) "正在打开系统安装界面" else "无法启动安装，请检查「安装未知应用」权限", android.widget.Toast.LENGTH_LONG).show()
+                    break
+                }
+                DownloadManager.STATUS_FAILED -> { updateDownloadId = -1L; android.widget.Toast.makeText(activity, "更新下载失败", android.widget.Toast.LENGTH_SHORT).show(); break }
+            }
+        }
+    }
     MaterialTheme(colorScheme = scheme) {
     HubInteractionFeedback {
     Column(
@@ -101,10 +119,24 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
             title = { Text("发现新版本 ${u.version}") },
             text = { Text(u.notes.ifBlank { "建议更新到最新版本" }) },
             confirmButton = {
-                TextButton(onClick = {
-                    if (u.url.isNotBlank()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url))) }
-                    updatePrompt = null
-                }) { Text("浏览器打开") }
+                Row {
+                    TextButton(onClick = {
+                        if (u.url.isNotBlank()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url))) }
+                        updatePrompt = null
+                    }) { Text("浏览器打开") }
+                    TextButton(onClick = {
+                        val act = activity ?: return@TextButton
+                        if (u.url.isNotBlank()) {
+                            if (canInstallUpdates(act)) {
+                                updateDownloadId = startUpdateDownload(act, u.url)
+                                if (!u.must) updatePrompt = null
+                            } else {
+                                requestInstallPermission(act)
+                                android.widget.Toast.makeText(act, "请允许安装未知应用后再次点「应用内下载」", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }) { Text("应用内下载") }
+                }
             },
             dismissButton = { TextButton(onClick = { updatePrompt = null }) { Text("稍后") } }
         )

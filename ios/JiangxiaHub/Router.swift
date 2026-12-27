@@ -135,6 +135,8 @@ struct SectionHeader: View {
     var action: String? = nil
     var onAction: (() -> Void)? = nil
     let palette: HubPalette
+    var trailing: String? = nil
+    var onTrailing: (() -> Void)? = nil
 
     var body: some View {
         HStack {
@@ -147,6 +149,13 @@ struct SectionHeader: View {
                     Text(action).font(.system(size: 12))
                 }
                 .foregroundColor(palette.accent)
+            }
+            if let trailing = trailing, let onTrailing = onTrailing {
+                Button(action: onTrailing) {
+                    Text(trailing).font(.system(size: 12))
+                }
+                .foregroundColor(palette.accent)
+                .padding(.leading, 8)
             }
         }
         .padding(.bottom, 10)

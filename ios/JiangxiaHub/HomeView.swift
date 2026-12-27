@@ -204,10 +204,7 @@ struct HomeView: View {
 
                 SectionHeader(title: "学习通知", action: xt.loggedIn ? "管理" : "登录", onAction: {
                     if xt.loggedIn { xtManageAll = false; showXtManage = true } else { showXtLogin = true }
-                }, palette: palette)
-                Button(xtExpanded ? "收起学习通知" : "展开学习通知") { xtExpanded.toggle() }
-                    .font(.system(size: 12)).foregroundColor(palette.accent)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }, palette: palette, trailing: xtExpanded ? "收起" : "展开", onTrailing: { xtExpanded.toggle() })
                 if xtExpanded {
                 if let u = xtUndoId {
                     HStack {
@@ -227,10 +224,7 @@ struct HomeView: View {
                 XtRowIOS(label: ["收", "件", "箱"], items: inboxList, palette: palette) { n in xtDetail = n; xtDetailIsHw = false }
 
                 }
-                SectionHeader(title: "必备指南", action: "管理", onAction: { showGuidePicker = true }, palette: palette)
-                Button(guideExpanded ? "收起必备指南" : "展开必备指南") { guideExpanded.toggle() }
-                    .font(.system(size: 12)).foregroundColor(palette.accent)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                SectionHeader(title: "必备指南", action: "管理", onAction: { showGuidePicker = true }, palette: palette, trailing: guideExpanded ? "收起" : "展开", onTrailing: { guideExpanded.toggle() })
                 if guideExpanded {
                     let homeGuides = plan.homeGuides.compactMap { GuideCatalog.byId($0) }
                     if homeGuides.isEmpty {
