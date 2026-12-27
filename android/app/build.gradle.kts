@@ -12,8 +12,8 @@ android {
         applicationId = "edu.fjjxu.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 115
-        versionName = "1.0.3"
+        versionCode = 116
+        versionName = "1.0.4"
         ndk { abiFilters += listOf("arm64-v8a","armeabi-v7a") }
     }
     signingConfigs {

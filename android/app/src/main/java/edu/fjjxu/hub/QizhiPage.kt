@@ -313,16 +313,22 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                 val ble=bleJson?.optString("json")?.takeIf{it.isNotBlank()}?.let{runCatching{QizhiBleController.fromJson(it)}.getOrNull()}
                 if(ble!=null&&ble.sn==device.sn){
                     when(val res=QizhiBleController.close(context,s,ble)){
-                        is QizhiBleController.CloseResult.Closed->{clearActiveOrder(device);val money=res.result?.data?.optString("upMoney").orEmpty();status="蓝牙用水已结束并完成结算"+(if(money.isNotBlank())" · 消费 ¥$money" else "")}
-                        is QizhiBleController.CloseResult.SettledPending->{registerPending(ble.orderNo,device,startedAt);clearActiveOrder(device);status=res.message}
+                        is QizhiBleController.CloseResult.Closed->{clearActiveOrder(device);val money=res.result?.data?.optString("upMoney").orEmpty();status="蓝牙用水已结束并完成结算"+(if(money.isNotBlank())" · 消费 ¥$money" else "");return@launch}
+                        is QizhiBleController.CloseResult.SettledPending->{registerPending(ble.orderNo,device,startedAt);clearActiveOrder(device);status=res.message;return@launch}
                         is QizhiBleController.CloseResult.Pending->status=res.message
                         is QizhiBleController.CloseResult.Failed->status=res.message
                     }
-                    return@launch
+                    // 蓝牙关水未确认时继续走云端关水；云端也冲突则强制结束本地记录
                 }
                 val pre=withContext(Dispatchers.IO){runCatching{QizhiClient.currentOrder(s,device.sn)}}.getOrNull()
                 val order=pre?.data?.optString("orderNo","").orEmpty();val isOwner=pre?.data?.optBoolean("isOwner",false)?:false
-                if(pre?.ok!=true||!isOwner||order!=device.activeOrder){status="无法确认订单仍归属当前账户，未发送关水请求";return@launch}
+                if(pre?.ok!=true||!isOwner||order!=device.activeOrder){
+                    val old=device.activeOrder
+                    if(old.isNotBlank())registerPending(old,device,startedAt)
+                    clearActiveOrder(device)
+                    status="订单状态冲突，已强制结束本地用水记录；如已扣费请稍后核对账单"
+                    return@launch
+                }
                 val close=withContext(Dispatchers.IO){runCatching{QizhiClient.stop(s,device.sn,device.activeOrder)}}.getOrNull()
                 if(close?.ok!=true){status="关水命令未确认：${close?.message?:"网络失败"}";return@launch}
                 status="关水请求已受理，正在检查设备订单状态"
@@ -344,9 +350,18 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                             }
                             return@launch
                         }
-                        if(!stillOwner){status="订单状态变化，已停止自动复核，请重新检查";return@launch}
+                        if(!stillOwner){
+                            if(device.activeOrder.isNotBlank())registerPending(device.activeOrder,device,startedAt)
+                            clearActiveOrder(device)
+                            status="订单状态变化，已强制结束本地用水记录，请稍后核对账单"
+                            return@launch
+                        }
                     }
-                    if(attempt==6)status="设备仍未确认空闲；保留订单状态，请稍后重试"
+                    if(attempt==6){
+                        if(device.activeOrder.isNotBlank())registerPending(device.activeOrder,device,startedAt)
+                        clearActiveOrder(device)
+                        status="设备未确认空闲，已强制结束本地用水记录，请稍后核对账单"
+                    }
                 }
             }catch(t:Throwable){
                 status="操作失败：${t.message?:t.javaClass.simpleName}"
