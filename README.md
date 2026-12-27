@@ -11,8 +11,9 @@
 
 **⬇️ [前往 Releases 下载最新版本](https://github.com/25lwww/jiangxia-hub/releases/latest)**
 
-- Android：下载 `JiangxiaHub-<版本>.apk` 直接安装（Android 8.0 及以上）
-- iOS：下载 `JiangxiaHub-<版本>.ipa`，需自签安装，步骤见 [iOS 安装与使用教程](docs/ios-install.md)
+- Android：下载 `JiangxiaHub.apk` 直接安装（Android 8.0 及以上）
+- iOS：下载 `JiangxiaHub.ipa`，需自签安装，步骤见 [iOS 安装与使用教程](docs/ios-install.md)
+- 测试设备：一加Ace6（Android 17/ColorOS 17）/ iPhone 13 mini（iOS17.0.3）
 
 ## 项目简介
 
@@ -22,6 +23,18 @@
 - 教务登录通过内置 WebView 直连学校统一身份认证，账密仅保存在本机 Keychain/Keystore；
 - 更新检查走 GitHub Releases（Android 取 apk，iOS 取 ipa）；
 - 应用永久开源免费（Apache-2.0）。
+
+
+## 预览图
+
+<p>
+  <img src="docs/1.jpg" width="19%" />
+  <img src="docs/2.jpg" width="19%" />
+  <img src="docs/3.jpg" width="19%" />
+  <img src="docs/4.jpg" width="19%" />
+  <img src="docs/5.jpg" width="19%" />
+  <img src="docs/6.jpg" width="19%" />
+</p>
 
 ## 核心功能
 
@@ -42,20 +55,20 @@
 ### 🏫 校园生活
 - 生活页两列卡片：趣智校园、乐校通、快递取件、宿舍购电、教务系统、网上办事大厅、第二课堂、必备指南、故障报修、学生缴费、学校官网；
 - **乐校通**：单击按设置渠道（微信小程序 / 支付宝小程序）直达，长按修改设置；
-- **快递取件**：菜鸟 / 淘宝 / 拼多多 / 抖音 / 京东 的身份码与待取快递快捷跳转（由深链逐级回退到 App / 网页）；
+- **快递取件**：顶部菜鸟/淘宝/拼多多/抖音快捷入口；移植 PalmZZU 适配器支持淘宝·菜鸟 / 拼多多 / 顺丰短信登录同步取件码、单号物流查询、平台安全验证、菜鸟身份码弹窗、短信取件码识别；数据全部本地 AES-GCM 加密、无后端上传；
 - **必备指南**：校历、校园生活（快递站点、校园 WiFi 账密）、校园地图，支持双指缩放 1x–5x 与双击缩放。
 
 ### 🚿 趣智校园（宿舍热水）
 - 手机号短信验证码登录；
 - 余额、历史账单、常用设备收藏；
 - **附近设备**：扫描后自动识别并显示设备名；点击就地展开收藏 / 切换通道 / 开始用水；
-- **蓝牙水控**（LinYu 协议）：开阀前自动补结算设备遗留记录、关阀后采集结算并写回、断线重连复核；
+- **蓝牙水控**：开阀前自动补结算设备遗留记录、关阀后采集结算并写回、断线重连复核；
 - **超时关水**：1 / 2 / 5 / 8 / 10 分钟档位（默认 5 分钟），后台监控自动关阀；
 - 结算金额延迟时自动登记待对账，稍后自动核对并提示实际扣费；
 - 手机号脱敏、用户名空值显示「江夏学子」。
 
 ### 🔔 提醒
-- **课前提醒**：可设置提前 5 / 10 / 15 / 30 / 60 分钟；
+- **上课提醒 / 课前提醒**：上课时间到点弹上课提醒；课前提醒可选 5 / 10 / 15 / 20 / 25 / 30 / 40 / 50 / 60 / 90 / 120 分钟；
 - **前晚汇总**：可开关、可设置时间（默认 21:00），提示明天有几门课及第一节等课程；
 - **下课提醒**可选；
 - Android 通过 AlarmManager 滚动排程（21 天窗口，每天 4:05 自动重排）；iOS 通过本地通知滚动排程（64 条上限，回前台补齐）。
@@ -66,6 +79,9 @@
   - **导入**：选择备份文件 → 输入密码解密 → 预览本地与备份数据量 → 选择**覆盖**/**合并**；
 - 加密格式：`jxhub-backup` JSON 信封（PBKDF2-HMAC-SHA256 240000 轮 + AES-256-GCM），双端互通；同时兼容旧版 JXH1 二进制备份与明文 JSON。
 
+### 🎓 学习通知
+- 首页「学习通知」：标题右侧管理/登录；登录学习通后展示「作业」「收件箱」两行横向卡片，点击软件内弹窗看详情不跳转；已完成/已读归档并支持撤销；管理弹窗可查看归档与退出账号清空敏感信息。
+
 ### 🔄 更新检查
 - 双端读取 GitHub 仓库 [Latest Release](https://github.com/25lwww/jiangxia-hub/releases/latest)；
 - Android 取 `.apk` 资产，支持浏览器打开 / 应用内下载安装；
@@ -74,34 +90,46 @@
 ### 🎨 外观与其它
 - 主题：跟随系统 / 深色 / 浅色；
 - 我的页「课表概况」：当前学期与周数，右侧「赞助」入口（国内用户可扫码赞助）；
-- 关于与开源致谢、声明与隐私边界；
+- 关于与开源致谢、反馈与建议、声明与隐私边界；
 - Android 桌面小组件「当天课程表」4×2，可在「我的 → 偏好设置 → 添加桌面小组件」一键唤起系统添加界面。
 
 ## 最近更新
 
-### v0.3.4
-- 双端新增「赞助」入口弹窗（微信 / 支付宝收款码，点击图片周边空白可关闭）；
-- 双端「检查更新」改为 GitHub Latest Release（Android 取 apk，iOS 取 ipa），Android 启动时自动检查；
-- Android 关于页 GitHub 仓库链接启用。
+### v1.0.0
+- Android 晴空蓝 UI 重构、天气卡片、液态底部导航、新图标与课程配色。
+- Android 志愿汇、学分、电量等页面弹窗改用晴空蓝容器色。
+- Android 新增乐校通内置入口、趣智账单二级页、志愿汇姓名修复。
+- 双端宿舍电量页新增定时查询设置弹窗与电量折线图，纵轴按数值宽度自适应。
+- 版本 Android 1.0.0（112）/ iOS 1.0.0（81）。
 
-### v0.3.3
-- 课表长按停课加入提示与撤销（双端）；Android 偏好设置 / iOS 课表单点直接编辑；
-- Android 加入「前晚汇总」开关与汇总时间设置；
-- iOS 修复必备指南仅校历有图的问题。
+### v0.9.3
+- Android 修复深色模式下志愿汇页面标题“志愿汇”仍为黑色的问题。
+- Android 权限设置中“透明保活悬浮窗”补充“（可选）”。
+- 双端生活页“宿舍电量查询”说明文字改为“低电预警”。
+- 双端及 README 的声明与隐私边界补充“仅供学习交流”“免责声明”等说明。
+- 版本 Android 0.9.3（111）/ iOS 0.9.3（80）。
 
-### v0.3.2
-- 首页常用服务不再限制 6 个；补齐生活区 11 项可选；修正主题标签顺序；
-- 趣智校园附近设备自动识别名称并原地展开操作、手机号脱敏、清空按钮、超时关水档位；
-- 蓝牙水控流程对齐 LinYu（补结算、phoneSystem=ios / version=6.5.34 兼容、后台线程、266 处理、待对账）；
-- 双端「备份与恢复」改为勾选内容 + 密码加密 JSON + 覆盖/合并预览。
+## 最近更新
 
-### v0.3.1
-- Android 统一签名（`keystore/jiangxia-hub.jks`），构建产物稳定覆盖升级；
-- 双端课表卡片去掉了节次小字；Android 增加晚间课程汇总提醒。
+### v0.9.2
+- 志愿汇首次进入加载超时修复：Android/iOS 网络请求强制关闭连接复用、缩短单次超时，并对个人信息读取增加自动重试；iOS 每次请求使用独立 URLSession，避免复用到已失效的连接。
+- 修复首次打开长时间卡在加载、退出重进或手动刷新才成功的问题。
+- 版本 Android 0.9.2（110）/ iOS 0.9.2（79）。
 
-### v0.3.0
-- 首次加入 iOS 版（SwiftUI，最低 iOS 14），Android 与 iOS 同步版本号；
-- 单仓库包含 `android/` 与 `ios/` 两端源码，GitHub Actions 自动构建。
+## 最近更新
+
+## 国内下载加速
+
+- 稳定直链（每个 Release 都会同时上传同名文件，永远指向最新版）：
+  - Android：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.apk`
+  - iOS：`https://github.com/25lwww/jiangxia-hub/releases/latest/download/JiangxiaHub.ipa`
+- 国内加速直链（App 内检测到更新后也会自动使用这一形式，按版本号拼出）：
+  - Android：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.apk`
+  - iOS：`https://v6.gh-proxy.org/https://github.com/25lwww/jiangxia-hub/releases/download/v<版本>/JiangxiaHub.ipa`
+  - 更新检查接口：`https://gh-proxy.com/https://api.github.com/repos/25lwww/jiangxia-hub/releases/latest`（失败回退官方 API）
+  - Release 页面：`https://gh-proxy.com/#https://github.com/25lwww/jiangxia-hub/releases/latest`
+- 公共加速节点可能变动或限速，如果 `gh-proxy.com` 不可用，可换用 `https://ghfast.top/`、`https://ghproxy.net/` 等前缀（用法相同）；也可以把仓库导入到 Gitee/GitCode 等国内代码托管平台（手动上传 Release 附件或镜像仓库）。
+- 源码 ZIP 加速：`https://gh-proxy.com/https://github.com/25lwww/jiangxia-hub/archive/refs/heads/main.zip`
 
 ## 下载与安装
 
@@ -109,8 +137,8 @@
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Android | `JiangxiaHub-<版本>.apk` | 直接安装；若从很旧的版本升级，请先卸载再装（签名已统一） |
-| iOS | `JiangxiaHub-<版本>.ipa` | 未签名，需要用 Sideloadly / AltStore 以 Apple ID 自签，免费证书 7 天有效 |
+| Android | `JiangxiaHub.apk` | 直接安装；若从很旧的版本升级，请先卸载再装（签名已统一） |
+| iOS | `JiangxiaHub.ipa` | 未签名，需要用 Sideloadly / AltStore 以 Apple ID 自签，免费证书 7 天有效 |
 
 - iOS 安装步骤、注意事项与常见问题：[docs/ios-install.md](docs/ios-install.md)
 - 旧版本打开 App 后在「关于」里点「检查更新」会从 GitHub Releases 读取最新版本提示升级。
@@ -217,15 +245,22 @@ A：可以。新版导出的 `jxhub-backup` 加密 JSON 在 Android / iOS 均可
 - **凭据**：教务 / 趣智账密分别使用 Android Keystore / iOS Keychain 加密保存，不写入日志。
 - **第三方服务**：趣智校园、快递、缴费、教务等第三方功能仅在你主动点击后与对应服务通信；学校相关系统的 IP 归其权利人所有。
 - **使用提示**：学校教务、缴费、水控等第三方系统可能调整接口或规则，相关功能以实际可用为准；因使用第三方服务产生的账号、费用及数据风险由用户自行承担。
+- **仅供学习交流**：本应用仅供学习、交流及个人校园生活辅助使用，不得用于商业用途、违法用途或对第三方系统进行干扰、滥用；请遵守学校规定及相关平台服务条款。
+- **免责声明**：本应用与所对接的学校教务、完美校园、志愿汇、快递平台等第三方服务不存在隶属、合作、授权或赞助关系，相关名称、接口、商标及数据权利归各自权利人所有。因使用本应用产生的直接或间接损失、账号风险、数据风险、服务中断或合规责任，由使用者自行承担；如权利人认为相关内容侵犯其权益，请联系维护者处理。
 
 ## 开源致谢
 
-- [CampusHub-User](https://github.com/qianyumeng0228/CampusHub-User)
-- [WUTer-pocket](https://github.com/adrian147258/WUTer-pocket)
+- [CampusHub-User](https://github.com/qianyumeng0228/CampusHub-User)（相关功能参考）
+- [WUTer-pocket](https://github.com/adrian147258/WUTer-pocket)（相关功能参考）
 - [LinYu](https://github.com/yehu-imei/linyu)（蓝牙水控协议、签名与流程的逆向成果）
 - [QuickJump](https://github.com/chuhe0719/QuickJump)（快递快捷跳转入口）
-- [GKD](https://github.com/gkd-kit/gkd)（后台常驻保活思路参考：specialUse 前台服务）
-- [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)
+- [GKD](https://github.com/gkd-kit/gkd)（后台常驻保活思路参考）
+- [ZZUPocket](https://github.com/3beuml/ZZUPocket)、[PalmZZU](https://github.com/Hutong1337/PalmZZU)（学习通通知/签到、快递取件适配器参考）
+- [Schedule](https://gitcode.com/2401_87059416/Schedule)、[shangkeschedule](https://github.com/qiqqqqq517/shangkeschedule)、[轻屿课表](https://github.com/Mutx163/mikcb)（课程提醒与保活实现参考）
+- [FolkPatch](https://github.com/LyraVoid/FolkPatch)、[Android Design System Skills](https://github.com/Yang-Ya-Chao/android-design-system-skills)（UI设计参考）
+- [HBPU-Hub](https://github.com/25lwww/HBPU-Hub)（志愿汇功能与实现参考）
+- [perfect-campus_electricity-alert](https://github.com/zuwei522/perfect-campus_electricity-alert)、[wanmeixiaoyuandianfei](https://github.com/peterli222/wanmeixiaoyuandianfei)、[campus-electricity-monitor](https://github.com/jialiangh/campus-electricity-monitor)、[wanxiao-electric-apis](https://github.com/Jursin/wanxiao-electric-apis)、[WMXY](https://github.com/Mokusei-Hana/WMXY)、[campus-power-monitor](https://github.com/devfishzen/campus-power-monitor)、[astrbot_plugin_wanmei_dorm_power](https://github.com/cyqmq/astrbot_plugin_wanmei_dorm_power)（完美校园电量查询、云缴费接口与房间结构参考）
+- [sleepy](https://github.com/lingion/sleepy)、[torn-pda](https://github.com/Manuito83/torn-pda)、[DSHA](https://github.com/DSH-APP/DSHA)（ColorOS 流体云/Android 16 Live Updates 行为与样式参考）
 
 ## 许可
 

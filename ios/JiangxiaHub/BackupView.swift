@@ -347,6 +347,8 @@ struct BackupPanel: View {
                         guard let payload = payload else { sheet = nil; return }
                         store.replace(applyMergePayload(store.plan, payload: payload))
                         applyCredentials(payload)
+                        applyPickupPayload(payload, overwrite: false)
+                        applyXuexitongPayload(payload, overwrite: false)
                         applyQizhiFavorites(payload, overwrite: false)
                         sheet = nil
                         message = "导入完成（合并）"
@@ -356,6 +358,8 @@ struct BackupPanel: View {
                         guard let payload = payload else { sheet = nil; return }
                         store.replace(applyOverwritePayload(store.plan, payload: payload))
                         applyCredentials(payload)
+                        applyPickupPayload(payload, overwrite: true)
+                        applyXuexitongPayload(payload, overwrite: true)
                         applyQizhiFavorites(payload, overwrite: true)
                         sheet = nil
                         message = "导入完成（覆盖）"
@@ -424,6 +428,12 @@ struct BackupPanel: View {
         if let cookies = payload["webCookies"] as? [[String: Any]] {
             BackupCredentials.restoreWebCookies(cookies)
         }
+        if let s = payload["pickupAccounts"] as? String {
+            PickupPlatformsIOS.shared.importAccounts(s)
+        }
+        if let c = payload["xuexitongCookies"] as? String, !c.isEmpty {
+            XtStoreIOS.shared.cookies = c; XtStoreIOS.shared.save()
+        }
     }
 
     private func applyQizhiFavorites(_ payload: [String: Any], overwrite: Bool) {
@@ -452,12 +462,14 @@ private let backupParts: [(String, String, String)] = [
     ("schedule", "课表与学期", "全部学期、课程、开学日期与当前学期"),
     ("settings", "设置与首页", "主题、提醒、常用服务、必备指南展示"),
     ("qizhi", "趣智校园", "常用设备收藏"),
-    ("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页登录 Cookie。极敏感，默认不勾选")
+    ("pickup", "快递取件数据", "待取件码、备注、已取记录与保留天数（不含平台登录凭证）"),
+    ("xuexitong", "学习通数据", "学习通通知/作业缓存、已读与归档记录（不含登录 Cookie）"),
+    ("credentials", "账号与登录信息", "趣智校园登录会话、教务/统一身份认证等网页 Cookie、快递平台账号凭证、学习通登录 Cookie。极敏感，默认不勾选")
 ]
 
 private let backupSettingKeys = [
     "enabled", "strong", "start", "end", "minutes", "endMinutes", "sound", "weekend", "theme",
-    "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
+    "haptic", "full", "showOtherWeeks", "commonServices", "homeGuides", "summary", "summaryTime"
 ]
 
 private func partsSummary(_ parts: Set<String>) -> String {
@@ -480,6 +492,14 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[
         let favs = QizhiAPI.savedSession().map { QizhiStore.favorites($0) } ?? []
         payload["qizhiFavorites"] = favs
     }
+    if parts.contains("pickup") {
+        let items = PickupStoreIOS.load()
+        payload["pickupItems"] = items.map { ["id": $0.id, "platform": $0.platform, "station": $0.station, "code": $0.code, "time": $0.time, "picked": $0.picked, "pickedAt": $0.pickedAt] as [String: Any] }
+        payload["pickupRetentionDays"] = PickupStoreIOS.retentionDays()
+    }
+    if parts.contains("xuexitong") {
+        payload["xuexitongData"] = XtStoreIOS.shared.exportBackup()
+    }
     if parts.contains("credentials") {
         if let s = QizhiAPI.savedSession() {
             payload["qizhiSession"] = [
@@ -488,6 +508,8 @@ private func buildBackupPayload(_ plan: Plan, parts: Set<String>, webCookies: [[
             ]
         }
         payload["webCookies"] = webCookies
+        payload["pickupAccounts"] = PickupPlatformsIOS.shared.exportAccounts()
+        payload["xuexitongCookies"] = XtStoreIOS.shared.cookies
     }
     return payload
 }
@@ -497,6 +519,28 @@ private func backupPayloadSummary(_ payload: [String: Any]) -> (Int, Int) {
     var lessons = 0
     for t in arr { lessons += (t["lessons"] as? [[String: Any]])?.count ?? 0 }
     return (arr.count, lessons)
+}
+
+private func applyXuexitongPayload(_ payload: [String: Any], overwrite: Bool) {
+    guard let data = payload["xuexitongData"] as? [String: Any] else { return }
+    XtStoreIOS.shared.importBackup(data, overwrite: overwrite)
+}
+
+private func applyPickupPayload(_ payload: [String: Any], overwrite: Bool) {
+    guard let arr = payload["pickupItems"] as? [[String: Any]] else { return }
+    let incoming: [PickupItemIOS] = arr.compactMap { o in
+        guard let code = o["code"] as? String, !code.isEmpty else { return nil }
+        // Android 的 time / pickedAt 是毫秒，iOS 是秒；大于 1e10 视为毫秒。
+        func sec(_ v: Double) -> Double { v > 10_000_000_000 ? v / 1000 : v }
+        let pickedAt = sec((o["pickedAt"] as? NSNumber)?.doubleValue ?? 0)
+        let time = sec((o["time"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970)
+        return PickupItemIOS(id: (o["id"] as? String) ?? UUID().uuidString, platform: (o["platform"] as? String) ?? "备份", station: (o["station"] as? String) ?? "", code: code, picked: (o["picked"] as? Bool) ?? false, pickedAt: pickedAt, time: time)
+    }
+    if overwrite { PickupStoreIOS.save(incoming); return }
+    var list = PickupStoreIOS.load()
+    for item in incoming where !list.contains(where: { $0.code == item.code && $0.station == item.station }) { list.append(item) }
+    PickupStoreIOS.save(list)
+    if let d = payload["pickupRetentionDays"] as? Int { PickupStoreIOS.setRetentionDays(d) }
 }
 
 private func applyOverwritePayload(_ local: Plan, payload: [String: Any]) -> Plan {

@@ -103,6 +103,21 @@ func stableColor(_ name: String) -> Int {
     Int(javaHash(name) & 0x7FFF_FFFF) % 11
 }
 
+/// 教务调课课程名前的「【调】」/「[调]」只是标记，同一门课按去掉前缀后的名称匹配。
+func courseTitleKey(_ name: String) -> String {
+    var t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    while true {
+        if t.hasPrefix("【调】") {
+            t = String(t.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if t.hasPrefix("[调]") {
+            t = String(t.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            break
+        }
+    }
+    return t
+}
+
 // MARK: - 课程
 
 struct Lesson: Codable, Equatable, Hashable, Identifiable {
@@ -119,10 +134,11 @@ struct Lesson: Codable, Equatable, Hashable, Identifiable {
     var parity: Int
     var date: String
     var skip: [String]
+    var manual: Bool
 
     init(id: String = UUID().uuidString, name: String = "", room: String = "", teacher: String = "",
          weeks: String = "1-21", first: Int = 1, last: Int = 2, day: Int = 1, color: Int = 0,
-         note: String = "", parity: Int = 0, date: String = "", skip: [String] = []) {
+         note: String = "", parity: Int = 0, date: String = "", skip: [String] = [], manual: Bool = false) {
         self.id = id
         self.name = name
         self.room = room
@@ -136,10 +152,11 @@ struct Lesson: Codable, Equatable, Hashable, Identifiable {
         self.parity = parity
         self.date = date
         self.skip = skip
+        self.manual = manual
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, room, teacher, weeks, first, last, day, color, note, parity, date, skip
+        case id, name, room, teacher, weeks, first, last, day, color, note, parity, date, skip, manual
     }
 
     init(from decoder: Decoder) throws {
@@ -157,6 +174,7 @@ struct Lesson: Codable, Equatable, Hashable, Identifiable {
         parity = try c.decodeIfPresent(Int.self, forKey: .parity) ?? 0
         date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
         skip = try c.decodeIfPresent([String].self, forKey: .skip) ?? []
+        manual = try c.decodeIfPresent(Bool.self, forKey: .manual) ?? false
     }
 
     func matches(_ d: Date, week w: Int) -> Bool {
@@ -282,6 +300,7 @@ struct Plan: Codable, Equatable {
     var sound: Int
     var weekend: Bool
     var theme: Int
+    var haptic: Bool
     var full: Bool
     var showOtherWeeks: Bool
     var commonServices: [String]
@@ -291,8 +310,8 @@ struct Plan: Codable, Equatable {
     var summaryTime: String
 
     init(terms: [Term] = [Term()], activeTerm: String = "", enabled: Bool = true, strong: Bool = false,
-         start: Bool = false, end: Bool = false, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
-         theme: Int = 0, full: Bool = false, showOtherWeeks: Bool = false,
+         start: Bool = true, end: Bool = true, minutes: Int = 10, endMinutes: Int = 0, sound: Int = 0, weekend: Bool = true,
+         theme: Int = 0, haptic: Bool = false, full: Bool = false, showOtherWeeks: Bool = false,
          commonServices: [String] = ["趣智校园", "快递取件", "乐校通"],
          homeGuides: [String] = ["map_1"], summary: Bool = true, summaryTime: String = "21:00") {
         self.terms = terms
@@ -306,6 +325,7 @@ struct Plan: Codable, Equatable {
         self.sound = sound
         self.weekend = weekend
         self.theme = theme
+        self.haptic = haptic
         self.full = full
         self.showOtherWeeks = showOtherWeeks
         self.commonServices = commonServices
@@ -321,7 +341,7 @@ struct Plan: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case terms, activeTerm, enabled, strong, start, end, minutes, endMinutes, sound, weekend
-        case theme, full, showOtherWeeks, commonServices, homeGuides, summary, summaryTime
+        case theme, haptic, full, showOtherWeeks, commonServices, homeGuides, summary, summaryTime
     }
 
     init(from decoder: Decoder) throws {
@@ -339,6 +359,7 @@ struct Plan: Codable, Equatable {
         sound = try c.decodeIfPresent(Int.self, forKey: .sound) ?? 0
         weekend = try c.decodeIfPresent(Bool.self, forKey: .weekend) ?? true
         theme = try c.decodeIfPresent(Int.self, forKey: .theme) ?? 0
+        haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? false
         full = try c.decodeIfPresent(Bool.self, forKey: .full) ?? false
         showOtherWeeks = try c.decodeIfPresent(Bool.self, forKey: .showOtherWeeks) ?? false
         commonServices = try c.decodeIfPresent([String].self, forKey: .commonServices) ?? ["趣智校园", "快递取件", "乐校通"]

@@ -45,12 +45,26 @@ struct SettingRow: View {
     }
 }
 
+private enum TermAction: Identifiable {
+    case clear(Term)
+    case delete(Term)
+    var id: String {
+        switch self {
+        case .clear(let t): return "clear|\(t.title)"
+        case .delete(let t): return "delete|\(t.title)"
+        }
+    }
+    var term: Term {
+        switch self { case .clear(let t), .delete(let t): return t }
+    }
+}
+
 struct MeView: View {
     @EnvironmentObject var store: PlanStore
     @EnvironmentObject var router: HubRouter
     @Environment(\.colorScheme) private var scheme
 
-    @State private var pendingDelete: Term?
+    @State private var pendingTermAction: TermAction?
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @State private var pendingCount = 0
     @State private var coverage: Date?
@@ -81,13 +95,13 @@ struct MeView: View {
 
                 // 课程提醒
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("课程提醒").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
+                    Text("提醒").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
                     Toggle(isOn: bind(\.enabled)) {
-                        Text("课程提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        Text("上课提醒").font(.system(size: 13)).foregroundColor(palette.fg)
                     }
                     HStack(spacing: 8) {
-                        Text("上课提前提醒").font(.system(size: 13)).foregroundColor(palette.fg)
-                        ChipRow(options: [("关闭", -1), ("立即", 0), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("30分", 30)],
+                        Text("课前提醒").font(.system(size: 13)).foregroundColor(palette.fg)
+                        ChipRow(options: [("关闭", -1), ("5分", 5), ("10分", 10), ("15分", 15), ("20分", 20), ("25分", 25), ("30分", 30), ("40分", 40), ("50分", 50), ("60分", 60), ("90分", 90), ("120分", 120)],
                                 selected: plan.start ? max(0, plan.minutes) : -1, palette: palette) { v in
                             store.update { p in
                                 if v < 0 { p.start = false } else { p.start = true; p.minutes = v }
@@ -132,6 +146,9 @@ struct MeView: View {
                 // 偏好设置
                 VStack(alignment: .leading, spacing: 8) {
                     Text("偏好设置").font(.system(size: 15, weight: .bold)).foregroundColor(palette.fg)
+                    Toggle(isOn: bind(\.haptic)) {
+                        Text("交互震感反馈").font(.system(size: 13)).foregroundColor(palette.fg)
+                    }
                     Toggle(isOn: bind(\.full)) {
                         Text("课程完整信息").font(.system(size: 13)).foregroundColor(palette.fg)
                     }
@@ -162,10 +179,15 @@ struct MeView: View {
                             }
                             .font(.system(size: 12))
                             .foregroundColor(palette.accent)
-                            Button("删除") { pendingDelete = t }
-                                .font(.system(size: 12))
-                                .foregroundColor(palette.accent)
-                                .disabled(plan.terms.count <= 1)
+                            if !t.lessons.isEmpty {
+                                Button("清空") { pendingTermAction = .clear(t) }
+                                    .font(.system(size: 12))
+                                    .foregroundColor(palette.accent)
+                            } else {
+                                Button("删除") { pendingTermAction = .delete(t) }
+                                    .font(.system(size: 12))
+                                    .foregroundColor(palette.accent)
+                            }
                         }
                     }
                     Button("＋ 新建学期") { addTerm() }
@@ -190,6 +212,24 @@ struct MeView: View {
                 }
                 .buttonStyle(PlainButtonStyle())
 
+                Button(action: {
+                    let subject = "江夏校园通反馈与建议".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "mailto:erwuliang@qq.com?subject=\(subject)"), UIApplication.shared.canOpenURL(url) {
+                        UIApplication.shared.open(url)
+                    } else {
+                        router.showToast("欢迎向该邮箱提出任何宝贵的意见：erwuliang@qq.com")
+                    }
+                }) {
+                    Text("反馈与建议")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(palette.fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(15)
+                        .background(palette.surface)
+                        .cornerRadius(21)
+                }
+                .buttonStyle(PlainButtonStyle())
+
                 NavigationLink(destination: PrivacyView()) {
                     Text("声明与隐私边界")
                         .font(.system(size: 14, weight: .medium))
@@ -201,11 +241,6 @@ struct MeView: View {
                 }
                 .buttonStyle(PlainButtonStyle())
 
-                Button("教务登录与导入") { router.sheet = .jwxtLogin }
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(palette.accent)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 12)
             }
             .padding(.horizontal, 18)
             .padding(.top, 8)
@@ -220,11 +255,20 @@ struct MeView: View {
         .sheet(isPresented: $showSponsor) {
             SponsorView().environmentObject(store)
         }
-        .alert(item: $pendingDelete) { t in
-            Alert(title: Text("删除学期"),
-                  message: Text("确定删除「\(t.title)」及其 \(t.lessons.count) 门课程吗？"),
-                  primaryButton: .destructive(Text("删除")) { deleteTerm(t) },
-                  secondaryButton: .cancel(Text("取消")))
+        .alert(item: $pendingTermAction) { action in
+            let t = action.term
+            switch action {
+            case .delete:
+                return Alert(title: Text("删除学期"),
+                             message: Text("确定删除「\(t.title)」吗？"),
+                             primaryButton: .destructive(Text("删除")) { deleteTerm(t) },
+                             secondaryButton: .cancel(Text("取消")))
+            case .clear:
+                return Alert(title: Text("清空学期课程"),
+                             message: Text("确定清空「\(t.title)」的 \(t.lessons.count) 门课程吗？清空后课程为 0 时可再删除。"),
+                             primaryButton: .destructive(Text("清空")) { clearTerm(t) },
+                             secondaryButton: .cancel(Text("取消")))
+            }
         }
     }
 
@@ -305,14 +349,27 @@ struct MeView: View {
         }
     }
 
-    private func deleteTerm(_ t: Term) {
+    private func clearTerm(_ t: Term) {
+        let backup = store.plan
         store.update { p in
-            let remaining = p.terms.filter { $0.title != t.title }
-            if !remaining.isEmpty {
-                p.terms = remaining
-                if p.activeTerm == t.title { p.activeTerm = remaining.first?.title ?? "" }
+            if let idx = p.terms.firstIndex(where: { $0.title == t.title }) {
+                p.terms[idx].lessons = []
             }
         }
-        pendingDelete = nil
+        router.showUndo("已清空「\(t.title)」的 \(t.lessons.count) 门课程") { store.replace(backup) }
+        pendingTermAction = nil
+    }
+
+    private func deleteTerm(_ t: Term) {
+        guard t.lessons.isEmpty else { pendingTermAction = nil; return }
+        store.update { p in
+            let wasActive = p.activeTerm == t.title
+            p.terms.removeAll { $0.title == t.title }
+            if p.terms.isEmpty { p.terms = [Term()] }
+            if wasActive || p.activeTerm.isEmpty || !p.terms.contains(where: { $0.title == p.activeTerm }) {
+                p.activeTerm = p.terms.first?.title ?? ""
+            }
+        }
+        pendingTermAction = nil
     }
 }

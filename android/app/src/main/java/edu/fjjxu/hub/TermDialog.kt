@@ -32,7 +32,7 @@ import java.time.YearMonth
         calculated>term.count->"按此日期已到第 ${calculated} 周，超过本学期 ${term.count} 周"
         else->"按此日期，今天是第 ${calculated} 周"
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    HubDialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize().padding(16.dp),contentAlignment=Alignment.Center){
             Surface(shape=RoundedCornerShape(26.dp),color=MaterialTheme.colorScheme.surface,tonalElevation=8.dp,modifier=Modifier.fillMaxWidth()){
                 Column(Modifier.padding(18.dp)){
@@ -64,7 +64,7 @@ import java.time.YearMonth
                                     val isSelected=day==selected
                                     Box(Modifier.weight(1f).height(40.dp),contentAlignment=Alignment.Center){
                                         Box(Modifier.size(34.dp).clip(CircleShape).background(if(isSelected)MaterialTheme.colorScheme.primary else Color.Transparent).clickable{ selected=day },contentAlignment=Alignment.Center){
-                                            Text("${day.dayOfMonth}",fontSize=13.sp,color=if(isSelected)Color.White else if(day==today)MaterialTheme.colorScheme.primary else Color(0xFF202634),fontWeight=if(isSelected||day==today)FontWeight.SemiBold else FontWeight.Normal)
+                                            Text("${day.dayOfMonth}",fontSize=13.sp,color=if(isSelected)Color.White else if(day==today)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,fontWeight=if(isSelected||day==today)FontWeight.SemiBold else FontWeight.Normal)
                                         }
                                     }
                                 } else Spacer(Modifier.weight(1f).height(40.dp))

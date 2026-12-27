@@ -107,13 +107,13 @@ class QizhiWatchService:Service(){
     private fun notification(text:String):Notification{
         val i=Intent(this,MainActivity::class.java).putExtra("section","趣智校园")
         val pi=PendingIntent.getActivity(this,NOTIFY_ID,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+        return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_stat_hub)
             .setContentTitle("江夏校园通 · 趣智校园").setContentText(text).setOngoing(true).setContentIntent(pi).build()
     }
     private fun updateNotification(text:String){getSystemService(NotificationManager::class.java).notify(NOTIFY_ID,notification(text))}
     private fun postFinished(text:String){
         getSystemService(NotificationManager::class.java).notify(NOTIFY_ID+1,NotificationCompat.Builder(this,CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock).setContentTitle("趣智校园").setContentText(text).setAutoCancel(true).build())
+            .setSmallIcon(R.drawable.ic_stat_hub).setContentTitle("趣智校园").setContentText(text).setAutoCancel(true).build())
     }
     override fun onDestroy(){scope.cancel();super.onDestroy()}
     companion object{

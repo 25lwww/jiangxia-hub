@@ -37,7 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 /** 我的页三个跳转板块共用的页面：权限设置 / 关于与开源致谢 / 声明与隐私边界 */
-class HubInfoActivity : ComponentActivity() {
+class HubInfoActivity : HapticActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = intent.getStringExtra("page") ?: "permissions"
@@ -50,11 +50,11 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val plan = remember { PlanStore.load(ctx) }
     val dark = when (plan.theme) { 1 -> true; 2 -> false; else -> isSystemInDarkTheme() }
-    val bg = if (dark) Color(0xFF131821) else Color(0xFFF8F9FC)
-    val surface = if (dark) Color(0xFF202733) else Color.White
-    val fg = if (dark) Color(0xFFF2F4F8) else Color(0xFF202634)
-    val secondary = if (dark) Color(0xFFB4BECC) else Color(0xFF747D8D)
-    val accent = Color(0xFF5577D8)
+    val bg = if (dark) Color(0xFF0D1726) else Color(0xFFF4FAFF)
+    val surface = if (dark) Color(0xFF1B2B42) else Color.White
+    val fg = if (dark) Color(0xFFEAF3FF) else Color(0xFF17324D)
+    val secondary = if (dark) Color(0xFFA7BCD7) else Color(0xFF5D7690)
+    val accent = Color(0xFF2F7BFF)
     val lifecycleOwner = LocalLifecycleOwner.current
     var tick by remember { mutableStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -67,9 +67,10 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
     var updatePrompt by remember { mutableStateOf<UpdateInfo?>(null) }
     val activity = ctx as? Activity
 
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFF9DB4FF), secondary = Color(0xFFB6C3E0), background = bg, surface = surface, onBackground = fg, onSurface = fg)
+    val scheme = if (dark) darkColorScheme(primary = Color(0xFF8FC2FF), secondary = Color(0xFFB6C3E0), background = bg, surface = surface, onBackground = fg, onSurface = fg)
     else lightColorScheme(primary = accent, secondary = Color(0xFF6483DC), background = bg, surface = surface, onBackground = fg, onSurface = fg)
     MaterialTheme(colorScheme = scheme) {
+    HubInteractionFeedback {
     Column(
         Modifier.fillMaxSize().background(bg).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
@@ -91,9 +92,11 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
         Spacer(Modifier.height(24.dp))
     }
     }
+    }
 
+    HubInteractionFeedback {
     updatePrompt?.let { u ->
-        AlertDialog(
+        HubAlertDialog(
             onDismissRequest = { updatePrompt = null },
             title = { Text("发现新版本 ${u.version}") },
             text = { Text(u.notes.ifBlank { "建议更新到最新版本" }) },
@@ -105,6 +108,7 @@ private fun HubInfoScreen(page: String, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { updatePrompt = null }) { Text("稍后") } }
         )
+    }
     }
 }
 
@@ -134,6 +138,7 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
     val batteryOk = ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(pkg) ?: false
     val keepOn = KeepAliveService.enabled(ctx)
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onRefresh() }
+    LaunchedEffect(tick) { runCatching { KeepAliveOverlay.ensure(ctx) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -154,9 +159,13 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
             }
         }
 
+        TextButton(onClick = {
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)) }
+        }) { Text("打开系统通知设置（锁屏 / 横幅 / 响铃 / 震动）", fontSize = 12.sp) }
+
         PermissionCard(
             "精确闹钟（闹钟和提醒）", exactOk,
-            "Android 12+ 需要此权限才能使用精确闹钟，在 Doze 省电模式下也能准点触发提醒；未开启时会退回近似闹钟，可能延迟几分钟。",
+            "Android 12+ 需要此权限才能使用精确闹钟，在 Doze 省电模式下也能准点触发提醒；未开启时会退回近似闹钟，可能延迟几分钟。系统里位于「设置 → 应用 → 特殊应用权限 → 闹钟和提醒」，部分品牌还会列出「后台弹出界面」，请一并允许。",
             "去开启", fg, secondary, surface, accent
         ) {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$pkg"))) }
@@ -181,8 +190,8 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
                     Text(if (keepOn) "运行中" else "未开启", fontSize = 12.sp, color = if (keepOn) Color(0xFF4C9875) else secondary)
                 }
                 Text(
-                    "参考 GKD 的保活思路：开启一个 specialUse 类型的前台服务，仅维持一条低优先级常驻通知与课程提醒闹钟，不轮询、不持 WakeLock。" +
-                        "软件后台静默低耗电运行，几乎不影响系统运行与电池续航；可随时在此停止。",
+                    "开启 specialUse 前台服务后：常驻低优先级通知，并在服务存活期间持有 PARTIAL_WAKE_LOCK + 每秒检查到期提醒直接发通知（不依赖系统闹钟投递），同时保留 AlarmManager 多闹钟 / setAlarmClock 兜底。" +
+                        "会有一定耗电，可随时在此停止。",
                     fontSize = 12.sp, color = secondary, lineHeight = 18.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,12 +209,72 @@ private fun PermissionContent(ctx: Context, fg: Color, secondary: Color, surface
             }
         }
 
-        PermissionCard(
-            "自启动 / 后台运行", false,
-            "部分国产系统（如小米、OPPO、vivo）在清理后台时会限制闹钟与广播唤醒。建议在“应用详情 → 电池 / 自启动”中允许本应用后台运行；若系统强行停止应用，需要重新打开一次本应用以恢复闹钟。",
-            "打开应用详情", fg, secondary, surface, accent
-        ) {
-            runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+        // 流体云实时活动单独一张卡片（Android 16 / ColorOS 16）
+        Surface(shape = RoundedCornerShape(21.dp), color = surface) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val supportsLive = Build.VERSION.SDK_INT >= 36
+                val liveOk = supportsLive && KeepAliveService.canPostPromoted(ctx)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("流体云实时活动", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
+                    Text(when { !supportsLive -> "系统不支持"; liveOk -> "已授权"; else -> "未授权" },
+                        fontSize = 12.sp, color = if (liveOk) Color(0xFF4C9875) else secondary)
+                }
+                Text(
+                    "ColorOS 16 / Android 16 可将课前倒计时提升为流体云胶囊与卡片。需要系统授权「流体云显示实时活动」，未授权或系统不支持时仍显示普通常驻通知。",
+                    fontSize = 12.sp, color = secondary, lineHeight = 18.sp
+                )
+                if (supportsLive) {
+                    OutlinedButton(onClick = { KeepAliveService.openPromotionSettings(ctx) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) {
+                        Text(if (liveOk) "流体云设置" else "去开启流体云", fontSize = 13.sp)
+                    }
+                }
+            }
         }
+
+        // 参考 GKD 的保活策略：透明悬浮窗 + 最近任务锁定 + 快捷设置磁贴
+        val overlayOk = android.provider.Settings.canDrawOverlays(ctx)
+        val overlayOn = overlayOk && KeepAliveOverlay.enabled(ctx)
+        Surface(shape = RoundedCornerShape(21.dp), color = surface) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("透明保活悬浮窗（可选）", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
+                    Text(if (overlayOn) "已开启" else "未开启", fontSize = 12.sp, color = if (overlayOn) Color(0xFF4C9875) else secondary)
+                }
+                Text(
+                    "显示一个 1×1 完全透明的悬浮窗，可降低系统对后台的限制；系统可能显示「正在其他应用上层显示」提示，可忽略。需要「显示在其他应用上层」权限。",
+                    fontSize = 12.sp, color = secondary, lineHeight = 18.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (overlayOn) {
+                        OutlinedButton(onClick = { KeepAliveOverlay.setEnabled(ctx, false); onRefresh() }, colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) { Text("关闭悬浮窗", fontSize = 13.sp) }
+                    } else {
+                        OutlinedButton(onClick = {
+                            if (!overlayOk) {
+                                runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))) }
+                            } else { KeepAliveOverlay.setEnabled(ctx, true); onRefresh() }
+                        }, colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) { Text(if (overlayOk) "开启悬浮窗" else "授权并开启", fontSize = 13.sp) }
+                    }
+                }
+            }
+        }
+        Surface(shape = RoundedCornerShape(21.dp), color = surface) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("后台和自启动", fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp)
+                Text("部分国产系统（如小米、OPPO、vivo）在清理后台时会限制闹钟与广播唤醒。请在系统设置里允许本应用的「后台弹出界面」「自启动」「后台运行」，否则锁屏后可能被冻结、提醒延迟到打开 App 才弹出。", fontSize = 12.sp, color = secondary, lineHeight = 18.sp)
+                OutlinedButton(onClick = {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+                }, colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) { Text("打开应用详情", fontSize = 13.sp) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                android.widget.Toast.makeText(ctx, "请打开最近任务（多任务键/手势），长按本应用卡片选择「锁定」", android.widget.Toast.LENGTH_LONG).show()
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) { Text("最近任务锁定", fontSize = 12.sp) }
+            OutlinedButton(onClick = {
+                android.widget.Toast.makeText(ctx, "下拉通知栏 → 编辑快捷设置 → 添加「江夏校园通」磁贴；以后下拉通知栏点一下即可唤醒保活服务并重排提醒", android.widget.Toast.LENGTH_LONG).show()
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)) { Text("快捷设置磁贴", fontSize = 12.sp) }
+        }
+        Text("最近任务锁定：打开最近任务后长按本应用卡片选择「锁定」；快捷设置磁贴：无需打开 App 即可唤醒常驻服务并重排提醒。", fontSize = 11.sp, color = secondary)
     }
 }

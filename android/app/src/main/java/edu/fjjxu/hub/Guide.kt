@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 
 data class GuideImage(val id:String,val title:String,val resId:Int,val section:String)
 
@@ -44,6 +47,7 @@ object Guides {
     val images=listOf(
         GuideImage("cal_1","上学期校历",R.drawable.guide_calendar_1,"校历"),
         GuideImage("cal_2","下学期校历",R.drawable.guide_calendar_2,"校历"),
+        GuideImage("course_select","选课教程",R.drawable.guide_course_select,"选课"),
         GuideImage("map_1","校园地图1",R.drawable.guide_map_1,"校园地图"),
         GuideImage("map_2","校园地图2",R.drawable.guide_map_2,"校园地图"),
         GuideImage("map_3","校园地图3",R.drawable.guide_map_3,"校园地图"),
@@ -52,18 +56,32 @@ object Guides {
         GuideImage("express","快递站点",R.drawable.guide_express,"校园生活"),
         GuideImage("wifi","校园WiFi账密",R.drawable.guide_wifi,"校园生活")
     )
-    val sections=listOf("校历","校园生活","校园地图")
+    val sections=listOf("校历","选课","校园生活","校园地图")
     fun byId(id:String)=images.firstOrNull{it.id==id}
 }
 
 fun openGuides(c:Context){c.startActivity(Intent(c,GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
 
-class GuideActivity:ComponentActivity(){
+class GuideActivity:HapticActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         enableEdgeToEdge();super.onCreate(savedInstanceState)
         setContent{
-            MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF5577D8),background=Color(0xFFF8F9FC),surface=Color.White)){
-                GuideScreen(onBack={finish()})
+            val plan=remember{PlanStore.load(applicationContext)}
+            val dark=when(plan.theme){1->true;2->false;else->isSystemInDarkTheme()}
+            val bg=if(dark)Color(0xFF0D1726) else Color(0xFFF4FAFF)
+            val surface=if(dark)Color(0xFF1B2B42) else Color.White
+            val fg=if(dark)Color(0xFFEAF3FF) else Color(0xFF17324D)
+            val scheme=if(dark)darkColorScheme(primary=Color(0xFF8FC2FF),secondary=Color(0xFFB6C3E0),background=bg,surface=surface,onBackground=fg,onSurface=fg).hubSurfaces(dark)
+                else lightColorScheme(primary=Color(0xFF2F7BFF),secondary=Color(0xFF6483DC),background=bg,surface=surface,onBackground=fg,onSurface=fg).hubSurfaces(dark)
+            SideEffect{
+                runCatching{
+                    val c=WindowCompat.getInsetsController(window,window.decorView)
+                    c.isAppearanceLightStatusBars=!dark
+                    c.isAppearanceLightNavigationBars=!dark
+                }
+            }
+            MaterialTheme(colorScheme=scheme){
+                HubInteractionFeedback { GuideScreen(onBack={finish()}) }
             }
         }
     }
@@ -80,7 +98,7 @@ class GuideActivity:ComponentActivity(){
             LazyColumn(Modifier.fillMaxSize().padding(horizontal=15.dp),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=28.dp)){
                 Guides.sections.forEach{section->
                     item(key="section_$section"){
-                        Text(section,fontSize=18.sp,fontWeight=FontWeight.Bold,color=Color(0xFF202634),modifier=Modifier.padding(top=8.dp,start=2.dp))
+                        Text(section,fontSize=18.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onBackground,modifier=Modifier.padding(top=8.dp,start=2.dp))
                     }
                     items(Guides.images.filter{it.section==section},key={it.id}){img->
                         GuideImageCard(img){zoom=img}
@@ -96,14 +114,14 @@ class GuideActivity:ComponentActivity(){
     val painter=painterResource(img.resId)
     val size=painter.intrinsicSize
     val ratio=if(size.width>0f&&size.height>0f&&size.width.isFinite()&&size.height.isFinite())size.width/size.height else 1f
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(onClick=onClick)){
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick=onClick)){
         Image(painter,img.title,Modifier.fillMaxWidth().aspectRatio(ratio),contentScale=ContentScale.Fit)
-        Text(img.title,Modifier.padding(horizontal=10.dp,vertical=7.dp),fontSize=13.sp,color=Color(0xFF202634),fontWeight=FontWeight.Medium)
+        Text(img.title,Modifier.padding(horizontal=10.dp,vertical=7.dp),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.Medium)
     }
 }
 
 @Composable fun GuideZoomDialog(img:GuideImage,onDismiss:()->Unit){
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+    HubDialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         Box(Modifier.fillMaxSize().background(Color.Black)){
             val painter=painterResource(img.resId)
             var scale by remember(img.id){mutableFloatStateOf(1f)}
@@ -137,13 +155,14 @@ class GuideActivity:ComponentActivity(){
  var dragOffset by remember{ mutableFloatStateOf(0f) }
  val rowHeight=46.dp
  val rowHeightPx=with(LocalDensity.current){rowHeight.toPx()}
- AlertDialog(
+ HubAlertDialog(
   onDismissRequest=onDismiss,
   title={Text("主页必备指南")},
   text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState())){
    Text("默认置顶校园地图1；可追加其他图片。按住右侧三条横杠拖动排序，靠前的显示在前。",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
    items.forEach{id->
     val img=Guides.byId(id)?:return@forEach
+    key(id){
     Row(Modifier.fillMaxWidth().height(rowHeight).alpha(if(dragging==id)0.6f else 1f),verticalAlignment=Alignment.CenterVertically){
      Row(Modifier.weight(1f).clickable{selected=if(id in selected)selected-id else selected+id},verticalAlignment=Alignment.CenterVertically){
       Checkbox(id in selected,{checked->selected=if(checked)selected+id else selected-id})
@@ -171,6 +190,7 @@ class GuideActivity:ComponentActivity(){
        onDragCancel={dragging=null;dragOffset=0f}
       )
      },contentAlignment=Alignment.Center){HubIcon("menu",Modifier.size(20.dp),MaterialTheme.colorScheme.primary)}
+    }
     }
    }
   }},

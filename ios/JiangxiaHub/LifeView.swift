@@ -13,7 +13,33 @@ func serviceSymbol(_ name: String) -> String {
     case "第二课堂": return "graduationcap.fill"
     case "学生缴费": return "yensign.circle.fill"
     case "必备指南": return "map.fill"
+    case "成绩查询": return "chart.bar.fill"
+    case "考试安排": return "calendar.badge.clock"
+    case "志愿汇": return "hands.sparkles.fill"
+    case "查看学分": return "checkmark.seal.fill"
+    case "宿舍电量查询": return "bolt.fill"
+    case "智子校园": return "square.grid.2x2.fill"
     default: return "square.grid.2x2.fill"
+    }
+}
+
+private func lifeTone(_ name: String) -> Color {
+    switch name {
+    case "趣智校园": return Color(hex: 0x3B82F6)
+    case "乐校通": return Color(hex: 0x14B8A6)
+    case "快递取件": return Color(hex: 0xF59E0B)
+    case "志愿汇": return Color(hex: 0xEC4899)
+    case "成绩查询": return Color(hex: 0x8B5CF6)
+    case "考试安排": return Color(hex: 0x0EA5E9)
+    case "查看学分": return Color(hex: 0x22C55E)
+    case "宿舍电量查询": return Color(hex: 0xE07A2D)
+    case "教务系统": return Color(hex: 0x6366F1)
+    case "网上办事大厅": return Color(hex: 0x3B82F6)
+    case "学生缴费": return Color(hex: 0x14B8A6)
+    case "必备指南": return Color(hex: 0xF59E0B)
+    case "智子校园": return Color(hex: 0x8B5CF6)
+    case "学校官网": return Color(hex: 0x0EA5E9)
+    default: return Color(hex: 0x5577D8)
     }
 }
 
@@ -28,7 +54,7 @@ struct LifeTile: View {
         HStack(spacing: 9) {
             Image(systemName: serviceSymbol(name))
                 .font(.system(size: 19))
-                .foregroundColor(palette.accent)
+                .foregroundColor(lifeTone(name))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
@@ -39,12 +65,14 @@ struct LifeTile: View {
                     .font(.system(size: 11))
                     .foregroundColor(palette.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
             Spacer(minLength: 0)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 20).fill(lifeTone(name).opacity(0.10)))
         .cornerRadius(20)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
@@ -61,13 +89,16 @@ struct LifeView: View {
         ("趣智校园", "公寓洗澡/1~15号楼"),
         ("乐校通", "智能水控/16~27号楼"),
         ("快递取件", "取件 / 身份码"),
-        ("宿舍购电", "智慧后勤服务大厅"),
-        ("教务系统", "统一身份认证"),
-        ("网上办事大厅", "选课 · 成绩 · 考试"),
-        ("第二课堂", "二课 / 综测"),
-        ("必备指南", "地图 / 校历"),
-        ("故障报修", "智慧后勤服务大厅"),
+        ("志愿汇", "活动 · 签到 · 工时"),
+        ("成绩查询", "教务成绩"),
+        ("考试安排", "教务考试"),
+        ("查看学分", "公选课 / 模块学分"),
+        ("宿舍电量查询", "低电预警"),
+        ("教务系统", "选课/查询/教评"),
+        ("网上办事大厅", "图书检索/校园卡"),
         ("学生缴费", "本科生缴费入口"),
+        ("必备指南", "地图 / 校历"),
+        ("智子校园", "二课/购电/充电桩"),
         ("学校官网", "福建江夏学院")
     ]
 

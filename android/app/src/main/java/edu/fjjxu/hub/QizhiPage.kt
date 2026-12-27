@@ -8,6 +8,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -437,7 +438,7 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                     }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    TextButton(onClick={refreshBills()},enabled=!busy){Text("读取历史账单")}
+                    TextButton(onClick={context.startActivity(Intent(context,QizhiBillsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))},enabled=!busy){Text("查看账单")}
                     TextButton(onClick={restoreFavorites()},enabled=!busy){Text("刷新常用")}
                     TextButton(onClick={clearPage()},enabled=!busy){Text("清空",color=MaterialTheme.colorScheme.error)}
                 }
@@ -468,10 +469,6 @@ private val COUNTDOWN_CHOICES=listOf(1 to "1分",2 to "2分",5 to "5分",8 to "8
                         }
                     }
                 }
-            }
-            if(bills.isNotEmpty())QzCard(surface){
-                Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={billMonth=billMonth.minusMonths(1);refreshBills()}){Text("‹")};Text(billMonth.toString(),Modifier.weight(1f),color=fg);TextButton(onClick={billMonth=billMonth.plusMonths(1);refreshBills()}){Text("›")}}
-                bills.take(20).forEach{b->Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(b.description.ifBlank{"趣智消费"},fontSize=12.sp,color=fg);Text(b.date,fontSize=10.sp,color=secondary)};Text("¥${b.money}",fontSize=12.sp,color=fg)}}
             }
             devices.filter{d->found.none{it.mac==d.mac}}.forEach{device->
                 QzCard(surface){
